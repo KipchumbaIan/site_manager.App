@@ -1,0 +1,201 @@
+"""Login, logout, current user, password change, user management and settings."""
+import sqlite3
+from typing import List, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+
+from .. import audit
+from ..db import get_db, in_clause
+from ..security import (admin_only, create_session, current_user, end_session, hash_password,
+                        throttle_check, throttle_clear, throttle_fail, verify_password)
+from ..utils import iso_now, today
+
+router = APIRouter(prefix="/api", tags=["auth"])
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=60)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=200)
+
+
+@router.post("/auth/login")
+def login(body: LoginIn, db=Depends(get_db)):
+    username = body.username.strip().lower()
+    throttle_check(username)
+    row = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    if not row or not row["is_active"] or not verify_password(body.password, row["password_hash"]):
+        throttle_fail(username)
+        raise HTTPException(401, "Wrong username or password")
+    throttle_clear(username)
+    token = create_session(db, row["id"])
+    db.commit()
+    return {"token": token}
+
+
+@router.post("/auth/logout")
+def logout(user=Depends(current_user), db=Depends(get_db)):
+    end_session(db, user["token"])
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def me(user=Depends(current_user)):
+    return {**{k: user[k] for k in ("id", "username", "full_name", "role", "site_ids")},
+            "today": today().isoformat()}
+
+
+@router.post("/auth/change-password")
+def change_password(body: PasswordChange, user=Depends(current_user), db=Depends(get_db)):
+    row = db.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+    if not verify_password(body.current_password, row["password_hash"]):
+        raise HTTPException(422, "Current password is wrong")
+    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.new_password), user["id"]))
+    audit.log(db, user, "change_password", "user", user["id"])
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- users (admin) ----------
+class UserIn(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9._-]+$")
+    full_name: str = Field(min_length=2, max_length=100)
+    password: str = Field(min_length=8, max_length=200)
+    role: Literal["admin", "site_manager"]
+    site_ids: List[int] = []
+
+    @field_validator("username")
+    @classmethod
+    def lower(cls, v):
+        return v.lower()
+
+
+class UserUpdate(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    password: Optional[str] = Field(None, min_length=8, max_length=200)
+    role: Optional[Literal["admin", "site_manager"]] = None
+    is_active: Optional[bool] = None
+    site_ids: Optional[List[int]] = None
+
+
+def _user_rows(db):
+    users = [dict(r) for r in db.execute(
+        "SELECT id, username, full_name, role, is_active FROM users ORDER BY username").fetchall()]
+    links = db.execute("SELECT user_id, site_id FROM user_sites").fetchall()
+    for u in users:
+        u["is_active"] = bool(u["is_active"])
+        u["site_ids"] = [l["site_id"] for l in links if l["user_id"] == u["id"]]
+    return users
+
+
+def _check_sites_exist(db, site_ids):
+    found = db.execute(f"SELECT id FROM sites WHERE id IN {in_clause(site_ids)}", list(site_ids)).fetchall()
+    if len(found) != len(set(site_ids)):
+        raise HTTPException(422, "One of the selected sites does not exist")
+
+
+@router.get("/users")
+def list_users(user=Depends(admin_only), db=Depends(get_db)):
+    return _user_rows(db)
+
+
+@router.post("/users", status_code=201)
+def create_user(body: UserIn, user=Depends(admin_only), db=Depends(get_db)):
+    if body.role == "site_manager" and not body.site_ids:
+        raise HTTPException(422, "Assign at least one site to a Site Manager")
+    _check_sites_exist(db, body.site_ids)
+    try:
+        cur = db.execute(
+            "INSERT INTO users (username, full_name, password_hash, role, is_active, created_at) VALUES (?,?,?,?,1,?)",
+            (body.username, body.full_name.strip(), hash_password(body.password), body.role, iso_now()),
+        )
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "That username is already taken")
+    uid = cur.lastrowid
+    if body.role == "site_manager":
+        for sid in set(body.site_ids):
+            db.execute("INSERT INTO user_sites (user_id, site_id) VALUES (?, ?)", (uid, sid))
+    audit.log(db, user, "create", "user", uid, details={"username": body.username, "role": body.role, "site_ids": body.site_ids})
+    db.commit()
+    return {"id": uid}
+
+
+@router.patch("/users/{user_id}")
+def update_user(user_id: int, body: UserUpdate, user=Depends(admin_only), db=Depends(get_db)):
+    row = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "User not found")
+    if user_id == user["id"] and (body.is_active is False or (body.role and body.role != "admin")):
+        raise HTTPException(422, "You cannot deactivate or demote your own account")
+    changes = {}
+    if body.full_name is not None:
+        db.execute("UPDATE users SET full_name = ? WHERE id = ?", (body.full_name.strip(), user_id))
+        changes["full_name"] = body.full_name.strip()
+    if body.password is not None:
+        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.password), user_id))
+        db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        changes["password"] = "reset"
+    if body.role is not None:
+        db.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+        changes["role"] = body.role
+    if body.is_active is not None:
+        db.execute("UPDATE users SET is_active = ? WHERE id = ?", (1 if body.is_active else 0, user_id))
+        changes["is_active"] = body.is_active
+        if not body.is_active:
+            db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    if body.site_ids is not None:
+        _check_sites_exist(db, body.site_ids)
+        db.execute("DELETE FROM user_sites WHERE user_id = ?", (user_id,))
+        for sid in set(body.site_ids):
+            db.execute("INSERT INTO user_sites (user_id, site_id) VALUES (?, ?)", (user_id, sid))
+        changes["site_ids"] = body.site_ids
+    final = db.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()["role"]
+    if final == "site_manager" and not db.execute("SELECT 1 FROM user_sites WHERE user_id = ?", (user_id,)).fetchone():
+        db.rollback()
+        raise HTTPException(422, "A Site Manager needs at least one site")
+    audit.log(db, user, "update", "user", user_id, details=changes)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------- settings (admin) ----------
+class SettingsIn(BaseModel):
+    overtime_multiplier: float = Field(gt=0, le=5)
+
+
+@router.get("/settings")
+def get_settings(user=Depends(current_user), db=Depends(get_db)):
+    rows = db.execute("SELECT key, value FROM settings").fetchall()
+    return {"overtime_multiplier": float(next((r["value"] for r in rows if r["key"] == "overtime_multiplier"), 1.5))}
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn, user=Depends(admin_only), db=Depends(get_db)):
+    old = db.execute("SELECT value FROM settings WHERE key = 'overtime_multiplier'").fetchone()
+    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('overtime_multiplier', ?)", (str(body.overtime_multiplier),))
+    audit.log(db, user, "update", "settings", None,
+              details={"overtime_multiplier": {"from": old["value"] if old else None, "to": body.overtime_multiplier}})
+    db.commit()
+    return {"overtime_multiplier": body.overtime_multiplier}
+
+
+# ---------- audit log (admin) ----------
+@router.get("/audit")
+def audit_log(entity: Optional[str] = None, username: Optional[str] = None, limit: int = 200,
+              user=Depends(admin_only), db=Depends(get_db)):
+    sql, params = "SELECT * FROM audit_log WHERE 1=1", []
+    if entity:
+        sql += " AND entity = ?"
+        params.append(entity)
+    if username:
+        sql += " AND username = ?"
+        params.append(username)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(max(1, min(limit, 1000)))
+    return [dict(r) for r in db.execute(sql, params).fetchall()]
