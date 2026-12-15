@@ -30,6 +30,9 @@ python -m app.bootstrap_admin
 ```
 
 The command prompts for a password without echoing it and requires at least 12 characters.
+If you forget the password for a local SQLite admin, run `python -m app.reset_admin_password` from the project
+root. It securely prompts for a replacement and signs out existing sessions; it refuses to reset a hosted
+PostgreSQL account.
 
 Sample data: 2 sites, 6 departments (Masonry, Electrical, Plumbing at Riverside; Masonry, Carpentry, Steel Fixing
 at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is left unmarked so you can try the sheet.
@@ -104,6 +107,7 @@ app/
   schema.sql         SQLite schema
   schema_postgres.sql PostgreSQL schema
   bootstrap_admin.py securely create the first administrator
+  reset_admin_password.py securely reset a local administrator password
   security.py        passwords, sessions, role and site checks
   utils.py           dates, money and the pay rules (single source of truth)
   audit.py           audit-log helper
