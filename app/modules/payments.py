@@ -43,7 +43,18 @@ def pay_wages(body: PayIn, user=Depends(current_user), db=Depends(get_db)):
     """Mark wages as paid for a period. Safe against double clicks: a day can only be paid once."""
     start, end = date_range(body.start.isoformat(), body.end.isoformat())
     sites = scope_sites(user, body.site_id)
-    db.execute("BEGIN IMMEDIATE")  # two phones paying the same people must not both succeed
+    if db.is_postgres:
+        lock_sql = (
+            f"SELECT id FROM attendance WHERE site_id IN {in_clause(sites)} "
+            "AND date BETWEEN ? AND ?"
+        )
+        lock_params = [*sites, start, end]
+        if body.department_id:
+            lock_sql += " AND department_id = ?"
+            lock_params.append(body.department_id)
+        db.execute(lock_sql + " ORDER BY id FOR UPDATE", lock_params).fetchall()
+    else:
+        db.execute("BEGIN IMMEDIATE")
     rows = priced_rows(db, attendance_rows(db, sites, start, end, body.department_id))
     wanted = set(body.employee_ids) if body.employee_ids else None
     groups = {}

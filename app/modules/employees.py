@@ -1,6 +1,5 @@
 """Employee management: add, edit (with wage history), transfer, soft-delete, search."""
 import re
-import sqlite3
 from datetime import date
 from typing import Optional
 
@@ -8,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
-from ..db import get_db, in_clause
+from ..db import IntegrityError, get_db, in_clause
 from ..security import check_site, current_user, scope_sites
 from ..utils import D, iso_now, num, today
 
@@ -175,7 +174,7 @@ def create_employee(body: EmployeeIn, user=Depends(current_user), db=Depends(get
             (body.full_name, body.national_id, body.phone, body.job_role, body.department_id, body.site_id,
              body.daily_wage, body.date_joined.isoformat(), iso_now()),
         )
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "An employee with this national ID already exists")
     eid = cur.lastrowid
     db.execute("INSERT INTO employee_wage_history (employee_id, daily_wage, effective_from, changed_by) VALUES (?,?,?,?)",
@@ -230,7 +229,7 @@ def update_employee(employee_id: int, body: EmployeeUpdate, user=Depends(current
             db.execute("UPDATE employees SET daily_wage = ? WHERE id = ?", (new["daily_wage"], employee_id))
             changes["daily_wage"] = {"from": num(emp["daily_wage"]), "to": new["daily_wage"],
                                      "effective_from": today().isoformat()}
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "An employee with this national ID already exists")
     audit.log(db, user, "wage_change" if wage_changed else "update", "employee", employee_id, emp["site_id"], changes)
     db.commit()

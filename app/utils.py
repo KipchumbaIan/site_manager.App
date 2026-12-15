@@ -114,5 +114,5 @@ def to_json(obj) -> str:
 
 
 def unique_error(exc, message):
-    """Turn a sqlite3.IntegrityError into a friendly 409."""
+    """Turn a database integrity error into a friendly 409."""
     raise HTTPException(409, message) from exc

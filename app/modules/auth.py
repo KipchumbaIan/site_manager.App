@@ -1,12 +1,11 @@
 """Login, logout, current user, password change, user management and settings."""
-import sqlite3
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
-from ..db import get_db, in_clause
+from ..db import IntegrityError, get_db, in_clause
 from ..security import (admin_only, create_session, current_user, end_session, hash_password,
                         throttle_check, throttle_clear, throttle_fail, verify_password)
 from ..utils import iso_now, today
@@ -115,7 +114,7 @@ def create_user(body: UserIn, user=Depends(admin_only), db=Depends(get_db)):
             "INSERT INTO users (username, full_name, password_hash, role, is_active, created_at) VALUES (?,?,?,?,1,?)",
             (body.username, body.full_name.strip(), hash_password(body.password), body.role, iso_now()),
         )
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "That username is already taken")
     uid = cur.lastrowid
     if body.role == "site_manager":
@@ -178,7 +177,11 @@ def get_settings(user=Depends(current_user), db=Depends(get_db)):
 @router.put("/settings")
 def put_settings(body: SettingsIn, user=Depends(admin_only), db=Depends(get_db)):
     old = db.execute("SELECT value FROM settings WHERE key = 'overtime_multiplier'").fetchone()
-    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('overtime_multiplier', ?)", (str(body.overtime_multiplier),))
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('overtime_multiplier', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (str(body.overtime_multiplier),),
+    )
     audit.log(db, user, "update", "settings", None,
               details={"overtime_multiplier": {"from": old["value"] if old else None, "to": body.overtime_multiplier}})
     db.commit()

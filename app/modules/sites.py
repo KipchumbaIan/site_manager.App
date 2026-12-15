@@ -1,5 +1,4 @@
 """Sites and departments. Adding either is just a POST: no code changes needed."""
-import sqlite3
 from datetime import date
 from typing import Literal, Optional
 
@@ -7,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import audit
-from ..db import get_db, in_clause
+from ..db import IntegrityError, get_db, in_clause
 from ..security import admin_only, check_site, current_user, scope_sites
 from ..utils import iso_now
 
@@ -51,7 +50,7 @@ def create_site(body: SiteIn, user=Depends(admin_only), db=Depends(get_db)):
             "INSERT INTO sites (name, location, status, start_date, created_at) VALUES (?,?,?,?,?)",
             (body.name.strip(), body.location.strip(), body.status, body.start_date.isoformat(), iso_now()),
         )
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "A site with that name already exists")
     audit.log(db, user, "create", "site", cur.lastrowid, cur.lastrowid, body.model_dump(mode="json"))
     db.commit()
@@ -68,7 +67,7 @@ def update_site(site_id: int, body: SiteUpdate, user=Depends(admin_only), db=Dep
     try:
         db.execute(f"UPDATE sites SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?",
                    [*changes.values(), site_id])
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "A site with that name already exists")
     audit.log(db, user, "update", "site", site_id, site_id, changes)
     db.commit()
@@ -90,7 +89,7 @@ def create_department(body: DepartmentIn, user=Depends(admin_only), db=Depends(g
     try:
         cur = db.execute("INSERT INTO departments (site_id, name, created_at) VALUES (?,?,?)",
                          (body.site_id, body.name.strip(), iso_now()))
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "That site already has a department with this name")
     audit.log(db, user, "create", "department", cur.lastrowid, body.site_id, {"name": body.name.strip()})
     db.commit()
@@ -104,7 +103,7 @@ def rename_department(department_id: int, body: DepartmentUpdate, user=Depends(a
         raise HTTPException(404, "Department not found")
     try:
         db.execute("UPDATE departments SET name = ? WHERE id = ?", (body.name.strip(), department_id))
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "That site already has a department with this name")
     audit.log(db, user, "rename", "department", department_id, row["site_id"],
               {"from": row["name"], "to": body.name.strip()})
@@ -114,7 +113,7 @@ def rename_department(department_id: int, body: DepartmentUpdate, user=Depends(a
 
 # ---------- removal ----------
 def _n(db, sql, *params) -> int:
-    return db.execute(sql, params).fetchone()[0]
+    return db.execute(sql.replace("COUNT(*)", "COUNT(*) AS count"), params).fetchone()["count"]
 
 
 def _plural(n, word):

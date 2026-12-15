@@ -54,13 +54,15 @@ MATERIALS = [
 
 
 def seed(reset: bool = False):
+    if dbmod.POSTGRES:
+        raise RuntimeError("seed.py is for local sample data only; do not seed a hosted database.")
     if reset:
         Path(dbmod.DB_PATH).unlink(missing_ok=True)
         for ext in ("-wal", "-shm"):
             Path(dbmod.DB_PATH + ext).unlink(missing_ok=True)
     dbmod.init_db()
     db = dbmod.connect()
-    if db.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+    if db.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]:
         print("Database already has data. Use --reset to start over.")
         return
     now, t = iso_now(), today()

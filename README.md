@@ -1,7 +1,7 @@
 # Construction Site Management System
 
 Daily attendance, wages, payroll reports and materials inventory for one or many construction sites.
-Mobile-first web app: **FastAPI + SQLite** backend, plain HTML/CSS/JS frontend (no build step, no external
+Mobile-first web app: **FastAPI + SQLite locally, PostgreSQL for hosted deployments**, plain HTML/CSS/JS frontend (no build step, no external
 requests, so it stays fast on slow connections).
 
 ## Quick start
@@ -26,8 +26,10 @@ Open <http://localhost:8000>. From a phone on the same Wi-Fi, use `http://<your-
 To start with an empty system instead of sample data, skip `seed.py` and create the first Admin:
 
 ```bash
-python -c "from app import db; from app.security import hash_password as h; from app.utils import iso_now; db.init_db(); c=db.connect(); c.execute(\"INSERT INTO users(username,full_name,password_hash,role,is_active,created_at) VALUES('admin','Administrator',?, 'admin',1,?)\",(h('ChangeMe-123'),iso_now())); c.commit()"
+python -m app.bootstrap_admin
 ```
+
+The command prompts for a password without echoing it and requires at least 12 characters.
 
 Sample data: 2 sites, 6 departments (Masonry, Electrical, Plumbing at Riverside; Masonry, Carpentry, Steel Fixing
 at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is left unmarked so you can try the sheet.
@@ -36,10 +38,28 @@ at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is lef
 | Variable | Default | Meaning |
 |---|---|---|
 | `SITE_DB` | `data/site.db` | SQLite file path |
+| `DATABASE_URL` | unset | PostgreSQL connection string; set it to use PostgreSQL instead of SQLite |
 | `APP_TZ` | `Africa/Nairobi` | Time zone used for "today" and the no-future-dates rule |
 | `SESSION_DAYS` | `7` | How long a login lasts |
 
 Put the app behind HTTPS (for example Caddy or nginx) when it is reachable over the internet.
+
+## Deploy with Render and Neon
+
+The repository includes a Render Blueprint in `render.yaml`. The app runs on a paid Render web service, while
+Neon stores PostgreSQL data separately.
+
+1. For live operational data, create a paid Neon Launch project, enable scheduled snapshots, and copy its
+   **pooled** connection string from the Connect dialog.
+2. In Render, create a Blueprint from this GitHub repository. Set `DATABASE_URL` in the Render service's
+   environment settings to the Neon connection string; never commit it to Git.
+3. Deploy. The app creates or updates its PostgreSQL schema on startup.
+4. In the Render service Shell, run `python -m app.bootstrap_admin` once to create the first administrator.
+   Choose a unique password; do not use the sample credentials above.
+5. Verify that a snapshot restore works before entering operational data.
+
+`seed.py` is for local sample data and refuses to run against PostgreSQL. The existing SQLite database is not
+copied to Neon automatically; arrange a separate, verified data migration if it contains records to keep.
 
 ## What it does
 
@@ -80,8 +100,10 @@ Put the app behind HTTPS (for example Caddy or nginx) when it is reachable over 
 ```
 app/
   main.py            app setup; one include_router line per module
-  db.py              the only file that knows about SQLite
-  schema.sql         database schema
+  db.py              SQLite/PostgreSQL connection and database initialization
+  schema.sql         SQLite schema
+  schema_postgres.sql PostgreSQL schema
+  bootstrap_admin.py securely create the first administrator
   security.py        passwords, sessions, role and site checks
   utils.py           dates, money and the pay rules (single source of truth)
   audit.py           audit-log helper
@@ -98,7 +120,8 @@ app/
     dashboard.py     per-site overview
 static/              index.html, style.css, core.js (shell), people.js, ops.js (pages), boot.js
 seed.py              sample data
-tests/               pytest suite (50 tests)
+render.yaml          Render web-service configuration
+tests/               pytest suite
 ```
 
 Adding a feature such as **advances/deductions, NSSF/SHA or equipment**: add `app/modules/<name>.py` with an
@@ -129,18 +152,11 @@ Interactive docs with every endpoint: <http://localhost:8000/docs>. All `/api` c
 python -m pytest tests -q
 ```
 
-## Moving to PostgreSQL later
-
-The schema uses plain SQL and ISO date strings. Change `app/db.py` (connect with psycopg using dict rows, `?`
-placeholders to `%s`), and in `schema.sql` replace `AUTOINCREMENT` with `GENERATED ALWAYS AS IDENTITY`, date
-text columns with `DATE`, money with `NUMERIC(12,2)` and 0/1 flags with `BOOLEAN`. The `INSERT OR IGNORE/REPLACE`
-statements (settings) and `BEGIN IMMEDIATE` (stock changes; use `SELECT ... FOR UPDATE`) are the only
-SQLite-specific syntax in the modules.
-
 ## Upgrading an existing database
 
-Just replace the code and start the app. On start it adds anything new (for example the payments table) to your
-existing `data/site.db` without touching your data. Back up `data/site.db` first if it holds real records.
+For an existing local SQLite database, replace the code and start the app. On start it adds anything new (for
+example the payments table) without touching existing records. Back up `data/site.db` first if it holds real
+records. A Neon PostgreSQL database is separate and is not populated from the SQLite file automatically.
 
 ## Notes and limits
 * Money is calculated with exact decimals and rounded to cents per attendance record.

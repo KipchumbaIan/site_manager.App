@@ -6,7 +6,6 @@ Stock rules
 Low stock = quantity in stock is below the reorder level.
 """
 import re
-import sqlite3
 from datetime import date
 from typing import Literal, Optional
 
@@ -15,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import audit
 from .. import exports as X
-from ..db import get_db, in_clause
+from ..db import IntegrityError, get_db, in_clause
 from ..security import check_site, current_user, scope_sites
 from ..utils import D, date_range, iso_now, num, today
 
@@ -125,7 +124,7 @@ def create_material(body: MaterialIn, user=Depends(current_user), db=Depends(get
             "created_at) VALUES (?,?,?,?,?,?,?,?)",
             (body.name, body.unit, body.site_id, body.initial_quantity, body.initial_quantity, body.reorder_level,
              body.unit_cost, iso_now()))
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "This site already has a material with that name")
     audit.log(db, user, "create", "material", cur.lastrowid, body.site_id, body.model_dump())
     db.commit()
@@ -147,7 +146,7 @@ def update_material(material_id: int, body: MaterialUpdate, user=Depends(current
     try:
         db.execute(f"UPDATE materials SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?",
                    [*changes.values(), material_id])
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "This site already has a material with that name")
     audit.log(db, user, "update", "material", material_id, m["site_id"],
               {k: {"from": m[k], "to": v} for k, v in changes.items()})
@@ -174,7 +173,10 @@ def _ledger(db, material_id, extra=None):
 
 @router.post("/{material_id}/transactions", status_code=201)
 def add_transaction(material_id: int, body: TxnIn, user=Depends(current_user), db=Depends(get_db)):
-    db.execute("BEGIN IMMEDIATE")  # serialise stock changes so two phones cannot overdraw the same stock
+    if db.is_postgres:
+        db.execute("SELECT id FROM materials WHERE id = ? FOR UPDATE", (material_id,))
+    else:
+        db.execute("BEGIN IMMEDIATE")
     m = get_material(db, user, material_id)
     if body.department_id:
         d = db.execute("SELECT site_id FROM departments WHERE id = ?", (body.department_id,)).fetchone()
