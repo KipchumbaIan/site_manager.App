@@ -192,10 +192,20 @@ function accountSheet() {
 function renderLogin(message = '') {
   $('#app').innerHTML = `<div class="login"><form class="box" novalidate>${LOGO}<h1>Site Manager</h1><p>Sign in to continue</p>
     ${fld('Username', input('username', { required: true, attrs: 'autocomplete="username" autocapitalize="none" autocorrect="off"' }))}
-    ${fld('Password', input('password', { type: 'password', required: true, attrs: 'autocomplete="current-password"' }))}
+    <div class="fld"><label for="login-password"><span>Password</span></label>
+      <div class="password-field">${input('password', { type: 'password', required: true, attrs: 'id="login-password" autocomplete="current-password"' })}
+        <button class="password-toggle" type="button" aria-controls="login-password" aria-label="Show password">Show</button></div>
+    </div>
     <div class="form-error" role="alert" ${message ? '' : 'hidden'}>${esc(message)}</div>
     <button class="btn primary block" type="submit">Sign in</button></form></div>`;
   const form = $('form');
+  const password = $('#login-password', form), toggle = $('.password-toggle', form);
+  toggle.addEventListener('click', () => {
+    const show = password.type === 'password';
+    password.type = show ? 'text' : 'password';
+    toggle.textContent = show ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} password`);
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!form.reportValidity()) return;
