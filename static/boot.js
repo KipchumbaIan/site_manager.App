@@ -1,6 +1,12 @@
 'use strict';
 /* Starts the app once every page module has registered itself. */
 (async () => {
+  const resetToken = new URLSearchParams(location.hash.slice(1)).get('reset_token');
+  if (resetToken) {
+    store.del('token');
+    history.replaceState(null, '', location.pathname);
+    return renderPasswordReset(resetToken);
+  }
   App.token = store.get('token');
   if (!App.token) return renderLogin();
   try {

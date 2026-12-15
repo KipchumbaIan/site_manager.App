@@ -1,7 +1,16 @@
 """Login, logout, current user, password change, user management and settings."""
+import hashlib
+import logging
+import os
+import secrets
+import smtplib
+import ssl
+import time
+from email.message import EmailMessage
 from typing import List, Literal, Optional
+from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
@@ -11,6 +20,153 @@ from ..security import (admin_only, create_session, current_user, end_session, h
 from ..utils import iso_now, today
 
 router = APIRouter(prefix="/api", tags=["auth"])
+logger = logging.getLogger(__name__)
+
+RESET_TOKEN_SECONDS = 30 * 60
+RESET_REQUEST_WINDOW = 15 * 60
+RESET_REQUEST_LIMIT = 3
+_reset_requests: dict[str, list[float]] = {}
+
+
+def _password_reset_configuration():
+    email = os.environ.get("ADMIN_RESET_EMAIL", "").strip().lower()
+    base_url = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "")
+    smtp_from = os.environ.get("SMTP_FROM", smtp_username).strip()
+    try:
+        smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+    except ValueError as exc:
+        raise HTTPException(503, "Password reset email is not configured.") from exc
+
+    try:
+        parsed_url = urlsplit(base_url)
+        url_port = parsed_url.port
+    except ValueError as exc:
+        raise HTTPException(503, "Password reset email is not configured.") from exc
+    if (not email or "@" not in email or not smtp_host or not smtp_username or not smtp_password
+            or not smtp_from or not parsed_url.netloc
+            or not parsed_url.hostname
+            or parsed_url.username or parsed_url.password
+            or (url_port is not None and not 1 <= url_port <= 65535)
+            or not (parsed_url.scheme == "https" or
+                    parsed_url.scheme == "http" and parsed_url.hostname in {"localhost", "127.0.0.1"})
+            or parsed_url.path or parsed_url.query or parsed_url.fragment
+            or any("\r" in value or "\n" in value for value in (email, smtp_host, smtp_username, smtp_from))):
+        raise HTTPException(503, "Password reset email is not configured.")
+    if not 1 <= smtp_port <= 65535:
+        raise HTTPException(503, "Password reset email is not configured.")
+    return email, base_url, smtp_host, smtp_port, smtp_username, smtp_password, smtp_from
+
+
+def _send_password_reset_email(to_email, reset_url, smtp_settings):
+    host, port, username, password, sender = smtp_settings
+    message = EmailMessage()
+    message["Subject"] = "Reset your Site Manager password"
+    message["From"] = sender
+    message["To"] = to_email
+    message.set_content(
+        "A password reset was requested for your Site Manager admin account.\n\n"
+        f"Use this link within 30 minutes to set a new password:\n{reset_url}\n\n"
+        "If you did not request this, you can ignore this email."
+    )
+    with smtplib.SMTP(host, port, timeout=15) as smtp:
+        smtp.ehlo()
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.ehlo()
+        smtp.login(username, password)
+        smtp.send_message(message)
+
+
+def _reset_request_is_limited(client_key):
+    now = time.monotonic()
+    recent = [t for t in _reset_requests.get(client_key, []) if now - t < RESET_REQUEST_WINDOW]
+    if len(recent) >= RESET_REQUEST_LIMIT:
+        _reset_requests[client_key] = recent
+        return True
+    recent.append(now)
+    _reset_requests[client_key] = recent
+    return False
+
+
+def _reset_token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class ForgotPasswordIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=40, max_length=100)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
+@router.post("/auth/forgot-password")
+def forgot_password(body: ForgotPasswordIn, request: Request, db=Depends(get_db)):
+    admin_email, base_url, host, port, username, password, sender = _password_reset_configuration()
+    client_key = request.client.host if request.client else "unknown"
+    response = {"message": "If that email is configured for the administrator, a reset link will be sent."}
+    if _reset_request_is_limited(client_key):
+        return response
+
+    email = body.email.strip().lower()
+    if email != admin_email:
+        return response
+    admin = db.execute(
+        "SELECT id FROM users WHERE username = ? AND role = 'admin' AND is_active = 1",
+        (os.environ.get("ADMIN_RESET_USERNAME", "admin").strip().lower(),),
+    ).fetchone()
+    if not admin:
+        return response
+
+    token = secrets.token_urlsafe(32)
+    token_hash = _reset_token_hash(token)
+    now = int(time.time())
+    db.execute("DELETE FROM password_reset_tokens WHERE expires_at <= ?", (now,))
+    db.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (admin["id"],))
+    db.execute(
+        "INSERT INTO password_reset_tokens (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        (token_hash, admin["id"], iso_now(), now + RESET_TOKEN_SECONDS),
+    )
+    db.commit()
+    reset_url = f"{base_url}/#reset_token={quote(token)}"
+    try:
+        _send_password_reset_email(
+            email, reset_url, (host, port, username, password, sender)
+        )
+    except (OSError, smtplib.SMTPException) as exc:
+        db.execute("DELETE FROM password_reset_tokens WHERE token_hash = ?", (token_hash,))
+        db.commit()
+        logger.exception("Could not send admin password reset email")
+        raise HTTPException(503, "Could not send a password reset email. Try again later.") from exc
+    return response
+
+
+@router.post("/auth/reset-password")
+def reset_password(body: ResetPasswordIn, db=Depends(get_db)):
+    token_hash = _reset_token_hash(body.token)
+    row = db.execute(
+        "SELECT t.user_id FROM password_reset_tokens t "
+        "JOIN users u ON u.id = t.user_id "
+        "WHERE t.token_hash = ? AND t.expires_at > ? "
+        "AND u.role = 'admin' AND u.is_active = 1",
+        (token_hash, int(time.time())),
+    ).fetchone()
+    if not row:
+        raise HTTPException(400, "This password reset link is invalid or has expired.")
+    consumed = db.execute(
+        "DELETE FROM password_reset_tokens WHERE token_hash = ? AND expires_at > ?",
+        (token_hash, int(time.time())),
+    )
+    if consumed.rowcount != 1:
+        raise HTTPException(400, "This password reset link is invalid or has expired.")
+    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.new_password), row["user_id"]))
+    db.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))
+    db.execute("DELETE FROM password_reset_tokens WHERE user_id = ?", (row["user_id"],))
+    db.commit()
+    return {"message": "Password reset. You can now sign in."}
 
 
 class LoginIn(BaseModel):

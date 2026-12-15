@@ -30,9 +30,10 @@ python -m app.bootstrap_admin
 ```
 
 The command prompts for a password without echoing it and requires at least 12 characters.
-If you forget an admin password, run `python -m app.reset_admin_password` from the project root (or in the
-Render Shell). It shows which database it will target, asks for confirmation, prompts securely for a replacement,
-and signs out existing sessions.
+If you forget an admin password, select **Forgot password?** on the sign-in screen to receive a single-use,
+30-minute reset link by email. This requires the email and SMTP environment variables described below. For local
+development or recovery without email, run `python -m app.reset_admin_password`; it shows which database it will
+target, asks for confirmation, prompts securely for a replacement, and signs out existing sessions.
 
 Sample data: 2 sites, 6 departments (Masonry, Electrical, Plumbing at Riverside; Masonry, Carpentry, Steel Fixing
 at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is left unmarked so you can try the sheet.
@@ -44,8 +45,18 @@ at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is lef
 | `DATABASE_URL` | unset | PostgreSQL connection string; set it to use PostgreSQL instead of SQLite |
 | `APP_TZ` | `Africa/Nairobi` | Time zone used for "today" and the no-future-dates rule |
 | `SESSION_DAYS` | `7` | How long a login lasts |
+| `ADMIN_RESET_EMAIL` | unset | Email address authorized to receive administrator reset links |
+| `ADMIN_RESET_USERNAME` | `admin` | Username of the administrator account to reset |
+| `APP_BASE_URL` | unset | Public HTTPS app origin used to build reset links (for example `https://your-app.onrender.com`) |
+| `SMTP_HOST` | unset | Outgoing mail server host |
+| `SMTP_PORT` | `587` | Outgoing mail server port; STARTTLS is required |
+| `SMTP_USERNAME` | unset | SMTP login username |
+| `SMTP_PASSWORD` | unset | SMTP password or provider app password |
+| `SMTP_FROM` | `SMTP_USERNAME` | Optional sender address accepted by the SMTP provider |
 
 Put the app behind HTTPS (for example Caddy or nginx) when it is reachable over the internet.
+Password-reset requests are rate-limited per client IP in memory. Configure a trusted SMTP provider and never
+commit its password or app password to the repository.
 
 ## Deploy with Render and Neon
 
@@ -56,10 +67,14 @@ Neon stores PostgreSQL data separately.
    **pooled** connection string from the Connect dialog.
 2. In Render, create a Blueprint from this GitHub repository. Set `DATABASE_URL` in the Render service's
    environment settings to the Neon connection string; never commit it to Git.
-3. Deploy. The app creates or updates its PostgreSQL schema on startup.
-4. In the Render service Shell, run `python -m app.bootstrap_admin` once to create the first administrator.
+3. In the Render service environment settings, configure `ADMIN_RESET_EMAIL` to the administrator's email,
+   `APP_BASE_URL` to the deployed HTTPS origin, and the SMTP settings above. With Gmail, enable 2-Step
+   Verification and create an App Password; use `smtp.gmail.com`, port `587`, and your Gmail address as
+   `SMTP_USERNAME` and `SMTP_FROM`. Add the App Password as `SMTP_PASSWORD`, not to source control.
+4. Deploy. The app creates or updates its PostgreSQL schema on startup.
+5. In the Render service Shell, run `python -m app.bootstrap_admin` once to create the first administrator.
    Choose a unique password; do not use the sample credentials above.
-5. Verify that a snapshot restore works before entering operational data.
+6. Verify that a snapshot restore works before entering operational data.
 
 `seed.py` is for local sample data and refuses to run against PostgreSQL. The existing SQLite database is not
 copied to Neon automatically; arrange a separate, verified data migration if it contains records to keep.
@@ -113,7 +128,7 @@ app/
   audit.py           audit-log helper
   exports.py         CSV / Excel / PDF builders
   modules/
-    auth.py          login, users, settings, audit log API
+    auth.py          login, email password reset, users, settings, audit log API
     sites.py         sites and departments
     employees.py     worker management
     attendance.py    daily sheet
@@ -139,7 +154,7 @@ Interactive docs with every endpoint: <http://localhost:8000/docs>. All `/api` c
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /api/auth/login`, `/logout`, `/change-password`; `GET /api/auth/me` |
+| Auth | `POST /api/auth/login`, `/logout`, `/change-password`, `/forgot-password`, `/reset-password`; `GET /api/auth/me` |
 | Users, settings, audit (Admin) | `GET/POST /api/users`, `PATCH /api/users/{id}`, `GET/PUT /api/settings`, `GET /api/audit` |
 | Sites, departments | `GET/POST /api/sites`, `PATCH/DELETE /api/sites/{id}`, `GET/POST /api/departments`, `PATCH/DELETE /api/departments/{id}` |
 | Workers | `GET/POST /api/employees`, `GET/PATCH/DELETE /api/employees/{id}`, `POST .../transfer`, `POST .../restore` |
@@ -167,5 +182,5 @@ records. A Neon PostgreSQL database is separate and is not populated from the SQ
 * PDFs use a standard Latin font; names with non-Latin characters may not print correctly in PDFs (CSV/Excel are fine).
 * Login attempts are throttled per username (5 failures, 5 minutes) in memory; with several server processes
   put a proxy-level rate limit in front.
-* Not included yet: deductions/advances, NSSF/SHA, equipment, offline mode, password-reset by email. Wage
-  payments are per worker and period; part-payments and advances are not tracked yet.
+* Not included yet: deductions/advances, NSSF/SHA, equipment, offline mode. Wage payments are per worker and
+  period; part-payments and advances are not tracked yet.

@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at INTEGER NOT NULL          -- unix seconds
 );
 
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

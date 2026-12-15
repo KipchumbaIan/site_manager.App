@@ -73,6 +73,7 @@ input:focus, select:focus, textarea:focus { outline: 3px solid var(--accent); ou
 .fld > small { display: block; margin-top: .25rem; }
 .grid2 { display: grid; gap: 0 .8rem; grid-template-columns: 1fr 1fr; }
 .form-error { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: .6rem .8rem; margin: .4rem 0 .8rem; font-weight: 600; }
+.form-success { background: var(--ok-bg); color: var(--ok); border-radius: 8px; padding: .6rem .8rem; margin: .4rem 0 .8rem; font-weight: 600; }
 .check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
 .check span { font-weight: 600; }
 
@@ -179,6 +180,9 @@ h2.section { margin: 1.2rem 0 .5rem; }
 .password-toggle { position: absolute; top: 50%; right: .35rem; transform: translateY(-50%); min-height: 36px;
   padding: .3rem .55rem; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font-weight: 700; }
 .password-toggle:hover { background: var(--soft); }
+.forgot-link { display: block; width: 100%; min-height: 44px; margin-top: .45rem; border: 0; background: transparent;
+  color: var(--ink-2); text-decoration: underline; font-weight: 600; }
+.forgot-link:hover { color: var(--ink); }
 
 .alertbox { background: var(--warn-bg); border: 1px solid #f0d68a; color: var(--warn); border-radius: var(--radius); padding: .7rem 1rem; margin-bottom: .9rem; font-weight: 600; }
 .mat .qty { font-size: 1.5rem; font-weight: 800; }

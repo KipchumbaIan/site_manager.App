@@ -189,15 +189,16 @@ function accountSheet() {
 }
 
 /* ---------- login ---------- */
-function renderLogin(message = '') {
+function renderLogin(message = '', success = false) {
   $('#app').innerHTML = `<div class="login"><form class="box" novalidate>${LOGO}<h1>Site Manager</h1><p>Sign in to continue</p>
     ${fld('Username', input('username', { required: true, attrs: 'autocomplete="username" autocapitalize="none" autocorrect="off"' }))}
     <div class="fld"><label for="login-password"><span>Password</span></label>
       <div class="password-field">${input('password', { type: 'password', required: true, attrs: 'id="login-password" autocomplete="current-password"' })}
         <button class="password-toggle" type="button" aria-controls="login-password" aria-label="Show password">Show</button></div>
     </div>
-    <div class="form-error" role="alert" ${message ? '' : 'hidden'}>${esc(message)}</div>
-    <button class="btn primary block" type="submit">Sign in</button></form></div>`;
+    <div class="${success ? 'form-success' : 'form-error'}" role="${success ? 'status' : 'alert'}" ${message ? '' : 'hidden'}>${esc(message)}</div>
+    <button class="btn primary block" type="submit">Sign in</button>
+    <button class="forgot-link" id="forgot-password" type="button">Forgot password?</button></form></div>`;
   const form = $('form');
   const password = $('#login-password', form), toggle = $('.password-toggle', form);
   toggle.addEventListener('click', () => {
@@ -206,6 +207,7 @@ function renderLogin(message = '') {
     toggle.textContent = show ? 'Hide' : 'Show';
     toggle.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} password`);
   });
+  $('#forgot-password', form).addEventListener('click', renderForgotPassword);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!form.reportValidity()) return;
@@ -218,6 +220,73 @@ function renderLogin(message = '') {
     } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
   });
   const u = $('input[name=username]'); if (u) u.focus();
+}
+
+function renderForgotPassword() {
+  $('#app').innerHTML = `<div class="login"><form class="box" id="forgot-password-form" novalidate>${LOGO}
+    <h1>Reset password</h1><p>Enter the administrator email address to receive a reset link.</p>
+    ${fld('Email address', input('email', { type: 'email', required: true, attrs: 'autocomplete="email"' }))}
+    <div class="form-error" role="alert" hidden></div>
+    <div class="form-success" role="status" hidden></div>
+    <button class="btn primary block" type="submit">Send reset link</button>
+    <button class="forgot-link" id="back-to-login" type="button">Back to sign in</button></form></div>`;
+  const form = $('#forgot-password-form');
+  $('#back-to-login', form).addEventListener('click', () => renderLogin());
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const button = $('[type=submit]', form), error = $('.form-error', form), success = $('.form-success', form);
+    button.disabled = true; error.hidden = true; success.hidden = true;
+    try {
+      const result = await api('/auth/forgot-password', {
+        method: 'POST', body: Object.fromEntries(new FormData(form)),
+      });
+      success.textContent = result.message;
+      success.hidden = false;
+    } catch (ex) {
+      error.textContent = ex.message;
+      error.hidden = false;
+      button.disabled = false;
+    }
+  });
+  $('input[name=email]', form).focus();
+}
+
+function renderPasswordReset(token) {
+  $('#app').innerHTML = `<div class="login"><form class="box" id="reset-password-form" novalidate>${LOGO}
+    <h1>Choose a new password</h1><p>Use at least 12 characters.</p>
+    ${fld('New password', input('new_password', { type: 'password', required: true, attrs: 'minlength="12" autocomplete="new-password"' }))}
+    ${fld('Confirm new password', input('confirm_password', { type: 'password', required: true, attrs: 'minlength="12" autocomplete="new-password"' }))}
+    <div class="form-error" role="alert" hidden></div>
+    <button class="btn primary block" type="submit">Reset password</button>
+    <button class="forgot-link" id="back-to-login" type="button">Back to sign in</button>
+  </form></div>`;
+  const form = $('#reset-password-form');
+  $('#back-to-login', form).addEventListener('click', () => {
+    history.replaceState(null, '', location.pathname);
+    renderLogin();
+  });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const values = Object.fromEntries(new FormData(form));
+    const button = $('[type=submit]', form), error = $('.form-error', form);
+    if (values.new_password !== values.confirm_password) {
+      error.textContent = 'Passwords do not match.';
+      error.hidden = false;
+      return;
+    }
+    button.disabled = true; error.hidden = true;
+    try {
+      await api('/auth/reset-password', { method: 'POST', body: { token, new_password: values.new_password } });
+      history.replaceState(null, '', location.pathname);
+      renderLogin('Password reset. Sign in with your new password.', true);
+    } catch (ex) {
+      error.textContent = ex.message;
+      error.hidden = false;
+      button.disabled = false;
+    }
+  });
 }
 
 async function signOut(expired = false) {
