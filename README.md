@@ -30,9 +30,9 @@ python -m app.bootstrap_admin
 ```
 
 The command prompts for a password without echoing it and requires at least 12 characters.
-If you forget the password for a local SQLite admin, run `python -m app.reset_admin_password` from the project
-root. It securely prompts for a replacement and signs out existing sessions; it refuses to reset a hosted
-PostgreSQL account.
+If you forget an admin password, run `python -m app.reset_admin_password` from the project root (or in the
+Render Shell). It shows which database it will target, asks for confirmation, prompts securely for a replacement,
+and signs out existing sessions.
 
 Sample data: 2 sites, 6 departments (Masonry, Electrical, Plumbing at Riverside; Masonry, Carpentry, Steel Fixing
 at Kitengela), 10 workers, 6 materials and two weeks of attendance. Today is left unmarked so you can try the sheet.

@@ -1,4 +1,4 @@
-"""Reset an administrator password in the local SQLite database."""
+"""Reset an administrator password in the configured database."""
 import getpass
 import re
 
@@ -7,8 +7,6 @@ from .security import hash_password
 
 
 def reset_admin_password(username: str, password: str) -> None:
-    if db.POSTGRES:
-        raise RuntimeError("This command is for the local SQLite database only.")
     username = username.strip().lower()
     if not re.fullmatch(r"[a-z0-9._-]{3,40}", username):
         raise ValueError("Username must be 3-40 letters, numbers, dots, underscores or hyphens.")
@@ -34,6 +32,14 @@ def reset_admin_password(username: str, password: str) -> None:
 
 
 def main():
+    if db.POSTGRES:
+        target = "the configured PostgreSQL database"
+    else:
+        target = f"the local SQLite database at {db.DB_PATH}"
+    print(f"Target: {target}")
+    if input("Continue with this database? [y/N] ").strip().lower() != "y":
+        print("Cancelled.")
+        return
     username = input("Admin username [admin]: ").strip() or "admin"
     password = getpass.getpass("New admin password (12+ characters): ")
     confirmation = getpass.getpass("Confirm password: ")
