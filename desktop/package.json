@@ -1,0 +1,39 @@
+{
+  "name": "site-manager-windows",
+  "version": "1.0.0",
+  "private": true,
+  "author": "Site Manager",
+  "description": "Windows desktop app for Site Manager",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --check main.cjs",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "com.kipchumbaian.sitemanager.desktop",
+    "productName": "Site Manager",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "Site-Manager-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

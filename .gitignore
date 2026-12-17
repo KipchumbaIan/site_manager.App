@@ -15,3 +15,5 @@ data/*.db-*
 /mobile/android/**/build/
 /mobile/android/**/*.jks
 /mobile/android/**/*.keystore
+/desktop/node_modules/
+/desktop/dist/
