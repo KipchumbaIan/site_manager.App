@@ -1,4 +1,7 @@
+import base64
 import io
+import re
+import zlib
 from datetime import timedelta
 
 from openpyxl import load_workbook
@@ -69,7 +72,7 @@ def test_exports_open_correctly(client, admin):
 
     xl = client.get(f"/api/reports/payroll?{q}&format=xlsx", headers=admin)
     wb = load_workbook(io.BytesIO(xl.content))
-    assert wb.sheetnames == ["Employees", "Departments", "Sites"]
+    assert wb.sheetnames == ["Employees", "Departments", "Sites", "Expenses"]
     emp_sheet = wb["Employees"]
     assert emp_sheet.cell(emp_sheet.max_row, 1).value == "TOTAL"
     assert any(emp_sheet.cell(r, 1).value == "John Kamau" and emp_sheet.cell(r, 14).value == 4312.5
@@ -86,8 +89,31 @@ def test_exports_open_correctly(client, admin):
 def test_paysheet_and_payslip(client, admin, mgr1):
     e, d = fixed_week(client, admin)
     q = f"start={min(d)}&end={max(d)}"
+    expense = client.post("/api/expenses", headers=admin, json={
+        "site_id": e["site_id"], "expense_date": min(d), "category": "Transport",
+        "description": "Site delivery", "amount": 2750,
+    })
+    assert expense.status_code == 201
+    assert client.put("/api/settings/company", headers=admin, json={
+        "company_name": "Northshore Construction",
+    }).status_code == 200
     ps = client.get(f"/api/reports/paysheet?{q}&site_id={e['site_id']}", headers=admin)
     assert ps.status_code == 200 and ps.content.startswith(b"%PDF")
+    streams = re.findall(rb"stream[\r\n]+(.*?)endstream", ps.content, re.S)
+    text = []
+    for stream in streams:
+        try:
+            encoded = stream.strip()
+            if encoded.endswith(b"~>"):
+                encoded = encoded[:-2]
+            text.append(zlib.decompress(base64.a85decode(encoded)))
+        except zlib.error:
+            text.append(stream)
+    extracted = b"\n".join(text)
+    assert b"Transport" in extracted and b"GRAND TOTAL" in extracted and b"Northshore Construction" in extracted, (
+        len(streams), ps.content[ps.content.find(b"stream") - 40:ps.content.find(b"stream") + 120]
+    )
+    assert re.search(rb"\b14(?:\.0+)? Tf", extracted)
     one = client.get(f"/api/reports/payslip?{q}&employee_id={e['id']}", headers=admin)
     assert one.status_code == 200 and one.content.startswith(b"%PDF") and "John_Kamau" in one.headers["content-disposition"]
     allslips = client.get(f"/api/reports/payslip?{q}&site_id={e['site_id']}", headers=admin)

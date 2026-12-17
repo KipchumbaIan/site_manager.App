@@ -1,5 +1,8 @@
 """Login, logout, current user, password change, user management and settings."""
+import base64
+import binascii
 import hashlib
+import io
 import logging
 import os
 import secrets
@@ -12,6 +15,7 @@ from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
+from reportlab.lib.utils import ImageReader
 
 from .. import audit
 from ..db import IntegrityError, get_db, in_clause
@@ -324,10 +328,88 @@ class SettingsIn(BaseModel):
     overtime_multiplier: float = Field(gt=0, le=5)
 
 
+class CompanySettingsIn(BaseModel):
+    company_name: str = Field(min_length=2, max_length=120)
+    logo_data: Optional[str] = Field(None, max_length=1_400_000)
+
+    @field_validator("company_name")
+    @classmethod
+    def tidy_company_name(cls, value):
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("company_name must have at least 2 characters")
+        return value
+
+
+def _setting(db, key, default=""):
+    row = db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def _logo_bytes(data_uri):
+    prefix, separator, encoded = data_uri.partition(",")
+    mime_types = {"data:image/png;base64": b"\x89PNG\r\n\x1a\n",
+                  "data:image/jpeg;base64": b"\xff\xd8\xff"}
+    if not separator or prefix not in mime_types:
+        raise HTTPException(422, "Upload a PNG or JPEG logo")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(422, "The logo file is not valid base64 image data")
+    if not data.startswith(mime_types[prefix]) or len(data) > 1024 * 1024:
+        raise HTTPException(422, "The logo must be a valid PNG or JPEG no larger than 1 MB")
+    try:
+        width, height = ImageReader(io.BytesIO(data)).getSize()
+    except (OSError, ValueError, TypeError):
+        raise HTTPException(422, "The uploaded logo image could not be read")
+    if width < 1 or height < 1 or width > 4000 or height > 4000 or width * height > 12_000_000:
+        raise HTTPException(422, "The logo image dimensions are too large")
+    return data
+
+
 @router.get("/settings")
 def get_settings(user=Depends(current_user), db=Depends(get_db)):
     rows = db.execute("SELECT key, value FROM settings").fetchall()
-    return {"overtime_multiplier": float(next((r["value"] for r in rows if r["key"] == "overtime_multiplier"), 1.5))}
+    return {
+        "overtime_multiplier": float(next((r["value"] for r in rows if r["key"] == "overtime_multiplier"), 1.5)),
+        "company_name": next((r["value"] for r in rows if r["key"] == "company_name"), ""),
+        "has_logo": any(r["key"] == "company_logo_data" for r in rows),
+    }
+
+
+@router.get("/settings/company")
+def get_company_settings(user=Depends(admin_only), db=Depends(get_db)):
+    return {"company_name": _setting(db, "company_name"),
+            "logo_data": _setting(db, "company_logo_data") or None}
+
+
+@router.put("/settings/company")
+def put_company_settings(body: CompanySettingsIn, user=Depends(admin_only), db=Depends(get_db)):
+    old_name = _setting(db, "company_name")
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES ('company_name', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (body.company_name,),
+    )
+    logo_changed = "logo_data" in body.model_fields_set
+    logo_action = "unchanged"
+    if logo_changed:
+        if body.logo_data:
+            _logo_bytes(body.logo_data)
+            db.execute(
+                "INSERT INTO settings (key, value) VALUES ('company_logo_data', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (body.logo_data,),
+            )
+            logo_action = "uploaded"
+        else:
+            db.execute("DELETE FROM settings WHERE key = 'company_logo_data'")
+            logo_action = "removed"
+    audit.log(db, user, "update", "company_settings", details={
+        "company_name": {"from": old_name, "to": body.company_name}, "logo": logo_action,
+    })
+    db.commit()
+    return {"company_name": body.company_name, "has_logo": bool(_setting(db, "company_logo_data"))}
 
 
 @router.put("/settings")

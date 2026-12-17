@@ -1,4 +1,5 @@
 """Reports (payroll and attendance), pay sheets and payslips, with JSON / CSV / Excel / PDF output."""
+import base64
 import calendar
 import io
 import re
@@ -9,13 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
-                                TableStyle)
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import (Image as PDFImage, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
 
 from .. import exports as X
 from ..db import get_db, in_clause
 from ..security import current_user, scope_sites
-from ..utils import date_range, parse_date, today
+from ..utils import D, date_range, num, parse_date, q2, today
 from .employees import get_employee
 from .payroll import priced_rows, attendance_rows, summarize
 
@@ -94,13 +96,22 @@ def dep_rows(s):
 DEP_HEAD = ["Site", "Department", "Employees", "Present", "Half-days", "Absent", "Attendance %", "Total pay (KES)"]
 
 
-def site_rows(s):
+def site_pay_rows(s):
     return [[x["site_name"], x["employees"], x["present"], x["half_days"], x["absent"],
              x["attendance_rate"] if x["attendance_rate"] is not None else "", x["overtime_pay"], x["total_pay"]]
             for x in s["sites"]]
 
 
-SITE_HEAD = ["Site", "Employees", "Present", "Half-days", "Absent", "Attendance %", "Overtime pay (KES)", "Total pay (KES)"]
+SITE_PAY_HEAD = ["Site", "Employees", "Present", "Half-days", "Absent", "Attendance %", "Overtime pay (KES)",
+                 "Total pay (KES)"]
+SITE_HEAD = SITE_PAY_HEAD + ["Wages paid (KES)", "Wages due (KES)", "Expenses (KES)", "Expenses paid (KES)",
+                             "Expenses due (KES)", "Site total cost (KES)", "Total to pay (KES)"]
+
+
+def site_rows(s):
+    return [site_pay_rows(s)[i] + [x["paid_pay"], x["unpaid_pay"], x["expenses_total"], x["expenses_paid"],
+                                   x["expenses_due"], x["total_site_cost"], num(D(x["unpaid_pay"]) + D(x["expenses_due"]))]
+            for i, x in enumerate(s["sites"])]
 
 
 def _clean(s):
@@ -115,6 +126,56 @@ def _fmt_rows(rows):
     return [[_fmt(c) if isinstance(c, (int, float)) else c for c in r] for r in rows]
 
 
+def expense_rows(data):
+    return [[e["expense_date"], e["site_name"], e["category"], e["description"], e["amount"],
+             "Paid" if e["paid_on"] else "Unpaid", e["paid_on"] or ""] for e in data["entries"]]
+
+
+def expense_summary(db, site_ids, start, end):
+    rows = db.execute(
+        "SELECT e.*, s.name AS site_name, u.full_name AS paid_by_name "
+        "FROM site_expenses e JOIN sites s ON s.id = e.site_id "
+        "LEFT JOIN users u ON u.id = e.paid_by "
+        f"WHERE e.site_id IN {in_clause(site_ids)} AND e.expense_date BETWEEN ? AND ? "
+        "ORDER BY s.name, e.expense_date, e.id",
+        [*site_ids, start, end],
+    ).fetchall()
+    site_names = {r["id"]: r["name"] for r in db.execute(
+        f"SELECT id, name FROM sites WHERE id IN {in_clause(site_ids)} ORDER BY name", site_ids)}
+    sites = {}
+    entries, total, paid, unpaid = [], D(0), D(0), D(0)
+    for r in rows:
+        amount = D(r["amount"])
+        is_paid = r["paid_on"] is not None
+        site = sites.setdefault(r["site_id"], {
+            "site_id": r["site_id"], "site_name": site_names[r["site_id"]], "total": D(0),
+            "paid": D(0), "unpaid": D(0), "count": 0,
+        })
+        total += amount
+        if is_paid:
+            paid += amount
+            site["paid"] += amount
+        else:
+            unpaid += amount
+            site["unpaid"] += amount
+        site["total"] += amount
+        site["count"] += 1
+        entries.append({
+            "id": r["id"], "site_id": r["site_id"], "site_name": r["site_name"],
+            "expense_date": r["expense_date"], "category": r["category"],
+            "description": r["description"] or "", "amount": num(amount),
+            "payment_method": r["payment_method"], "reference": r["reference"] or "",
+            "notes": r["notes"] or "", "paid_on": r["paid_on"],
+            "paid_by_name": r["paid_by_name"] or "",
+        })
+    return {
+        "total": num(total), "paid": num(paid), "unpaid": num(unpaid), "count": len(entries),
+        "entries": entries,
+        "sites": [{**s, "total": num(s["total"]), "paid": num(s["paid"]), "unpaid": num(s["unpaid"])}
+                  for s in sites.values()],
+    }
+
+
 # ---------- payroll report ----------
 @router.get("/payroll")
 def payroll_report(start: Optional[str] = None, end: Optional[str] = None, period: Optional[str] = None,
@@ -124,25 +185,62 @@ def payroll_report(start: Optional[str] = None, end: Optional[str] = None, perio
     start, end = resolve_period(period, date, start, end)
     sites = scope_sites(user, site_id)
     s = summarize(db, sites, start, end, department_id)
+    s["expenses"] = expense_summary(db, sites, start, end)
+    site_costs = {x["site_id"]: x for x in s["expenses"]["sites"]}
+    zero_cost = {"total": 0, "paid": 0, "unpaid": 0, "count": 0}
+    for site in s["sites"]:
+        expense = site_costs.get(site["site_id"], zero_cost)
+        site["expenses_total"] = expense["total"]
+        site["expenses_paid"] = expense["paid"]
+        site["expenses_due"] = expense["unpaid"]
+        site["total_site_cost"] = num(D(site["total_pay"]) + D(expense["total"]))
+    existing_site_ids = {site["site_id"] for site in s["sites"]}
+    for expense in s["expenses"]["sites"]:
+        if expense["site_id"] not in existing_site_ids:
+            s["sites"].append({
+                "site_id": expense["site_id"], "site_name": expense["site_name"],
+                "employees": 0, "present": 0, "half_days": 0, "absent": 0, "days_recorded": 0,
+                "days_worked": 0, "attendance_rate": None, "overtime_hours": 0,
+                "base_pay": 0, "overtime_pay": 0, "total_pay": 0, "paid_pay": 0, "unpaid_pay": 0,
+                "expenses_total": expense["total"], "expenses_paid": expense["paid"],
+                "expenses_due": expense["unpaid"], "total_site_cost": expense["total"],
+            })
+    s["sites"].sort(key=lambda site: site["site_name"])
+    s["grand_total"]["expenses_total"] = s["expenses"]["total"]
+    s["grand_total"]["expenses_paid"] = s["expenses"]["paid"]
+    s["grand_total"]["expenses_due"] = s["expenses"]["unpaid"]
+    s["grand_total"]["total_site_cost"] = num(D(s["grand_total"]["total_pay"]) + D(s["expenses"]["total"]))
     if format == "json":
         return _clean(s)
     base = f"payroll_{start}_{end}"
     g = s["grand_total"]
     if format == "csv":
-        return file_response(X.make_csv(EMP_HEAD, [emp_row(e) for e in s["employees"]] + [emp_total(g)]),
+        csv_rows = [emp_row(e) for e in s["employees"]]
+        csv_rows += [[], ["SITE COST TOTALS"], SITE_HEAD]
+        csv_rows += site_rows(s)
+        if s["expenses"]["entries"]:
+            csv_rows += [[], ["SITE EXPENSES"], ["Date", "Site", "Category", "Description", "Amount (KES)",
+                                                  "Status", "Paid on"]]
+            csv_rows += expense_rows(s["expenses"])
+            csv_rows.append(["EXPENSES TOTAL", "", "", "", s["expenses"]["total"], "", ""])
+        csv_rows.append(emp_total(g))
+        return file_response(X.make_csv(EMP_HEAD, csv_rows),
                              X.CSV_TYPE, base + ".csv")
     if format == "xlsx":
         sheets = [("Employees", EMP_HEAD, [emp_row(e) for e in s["employees"]], {11, 12, 13, 14, 15}, emp_total(g)),
                   ("Departments", DEP_HEAD, dep_rows(s), {7}, None),
-                  ("Sites", SITE_HEAD, site_rows(s), {6, 7}, None)]
+                  ("Sites", SITE_HEAD, site_rows(s), set(range(6, 15)), None),
+                  ("Expenses", ["Date", "Site", "Category", "Description", "Amount (KES)", "Status", "Paid on"],
+                   expense_rows(s["expenses"]), {4}, ["TOTAL", "", "", "", s["expenses"]["total"], "", ""])]
         return file_response(X.make_xlsx(sheets), X.XLSX_TYPE, base + ".xlsx")
 
     # PDF
     W = X.page_width()
     sections = [Paragraph("Grand total payable", X.H2),
-                X.make_table(["Employees", "Days worked", "Overtime hrs", "Total earned", "Already paid", "BALANCE DUE"],
-                             [[g["employees"], _fmt(g["days_worked"]), _fmt(g["overtime_hours"]), X.kes(g["total_pay"]),
-                               X.kes(g["paid_pay"]), X.kes(g["unpaid_pay"])]],
+                X.make_table(["Employees", "Total earned", "Wages due", "Expenses due", "TOTAL TO PAY", "TOTAL SITE COST"],
+                             [[g["employees"], X.kes(g["total_pay"]), X.kes(g["unpaid_pay"]),
+                               X.kes(g["expenses_due"]), X.kes(g["unpaid_pay"] + g["expenses_due"]),
+                               X.kes(g["total_site_cost"])]],
                              right_cols={0, 1, 2, 3, 4, 5}),
                 Paragraph("Per employee", X.H2)]
     fractions = (.14, .08, .07, .09, .08, .05, .04, .04, .05, .05, .05, .09, .09, .08)
@@ -159,7 +257,25 @@ def payroll_report(start: Optional[str] = None, end: Optional[str] = None, perio
                      X.make_table(DEP_HEAD, _fmt_rows(dep_rows(s)), right_cols=set(range(2, 8)))]
     if s["sites"]:
         sections += [Paragraph("Per site", X.H2),
-                     X.make_table(SITE_HEAD, _fmt_rows(site_rows(s)), right_cols=set(range(1, 8)))]
+                     X.make_table(SITE_PAY_HEAD, _fmt_rows(site_pay_rows(s)), right_cols=set(range(1, 8))),
+                     Paragraph("Site total cost", X.H2),
+                     X.make_table(["Site", "Wages earned (KES)", "Expenses (KES)", "Site total cost (KES)",
+                                   "Wages due (KES)", "Expenses due (KES)", "Total to pay (KES)"],
+                                  _fmt_rows([[x["site_name"], x["total_pay"], x["expenses_total"], x["total_site_cost"],
+                                              x["unpaid_pay"], x["expenses_due"],
+                                              num(D(x["unpaid_pay"]) + D(x["expenses_due"]))]
+                                             for x in s["sites"]]),
+                                  right_cols=set(range(1, 7)),
+                                  total=["TOTAL", g["total_pay"], g["expenses_total"], g["total_site_cost"],
+                                         g["unpaid_pay"], g["expenses_due"],
+                                         num(D(g["unpaid_pay"]) + D(g["expenses_due"]))])]
+    expense_detail_rows = [[e["expense_date"], e["site_name"], e["category"], e["description"],
+                            X.kes(e["amount"]), "Paid" if e["paid_on"] else "Unpaid"]
+                           for e in s["expenses"]["entries"]]
+    sections += [Paragraph("Expenses", X.H2),
+                 X.make_table(["Date", "Site", "Category", "Description", "Amount (KES)", "Status"],
+                              expense_detail_rows, right_cols={4},
+                              total=["", "", "", "TOTAL", X.kes(s["expenses"]["total"]), ""])]
     pdf = X.make_pdf("Payroll Report", [scope_label(db, sites, department_id), pretty_range(start, end)], sections)
     return file_response(pdf, X.PDF_TYPE, base + ".pdf")
 
@@ -212,6 +328,9 @@ def paysheet(start: Optional[str] = None, end: Optional[str] = None, period: Opt
     start, end = resolve_period(period, date, start, end)
     sites = scope_sites(user, site_id)
     s = summarize(db, sites, start, end, department_id)
+    expenses = expense_summary(db, sites, start, end)
+    pending_expenses = [] if department_id else [e for e in expenses["entries"] if not e["paid_on"]]
+    expenses_due = q2(sum((D(e["amount"]) for e in pending_expenses), D(0)))
     W = X.page_width()
     rows = [[i, e["full_name"], e["national_id"], e["present"], e["half_days"], e["absent"], _fmt(e["overtime_hours"]),
              _fmt(e["total_pay"]), _fmt(e["paid_pay"]), _fmt(e["unpaid_pay"]), ""] for i, e in enumerate(s["employees"], 1)]
@@ -225,8 +344,45 @@ def paysheet(start: Optional[str] = None, end: Optional[str] = None, period: Opt
     sign = Table([["Prepared by: ______________________", "Approved by: ______________________",
                    "Date: ______________"]], colWidths=[W / 3] * 3)
     sign.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 18)]))
-    pdf = X.make_pdf("Pay Sheet", [scope_label(db, sites, department_id), pretty_range(start, end)],
-                     [table, Spacer(1, 10), KeepTogether([sign])], footer_title="Pay Sheet")
+    expense_table = X.make_table(
+        ["#", "Date", "Site", "Category", "Description", "Due now (KES)", "Signature"],
+        [[i, e["expense_date"], e["site_name"], e["category"], e["description"],
+          _fmt(e["amount"]), ""] for i, e in enumerate(pending_expenses, 1)],
+        right_cols={0, 5},
+        total=["", "", "", "", "TOTAL EXPENSES", _fmt(expenses_due), ""],
+    )
+    company_name = db.execute("SELECT value FROM settings WHERE key = 'company_name'").fetchone()
+    company_name = company_name["value"] if company_name else ""
+    logo_row = db.execute("SELECT value FROM settings WHERE key = 'company_logo_data'").fetchone()
+    sections = []
+    if logo_row:
+        image_bytes = base64.b64decode(logo_row["value"].split(",", 1)[1])
+        image = ImageReader(io.BytesIO(image_bytes))
+        image_width, image_height = image.getSize()
+        scale = min(42 * mm / image_width, 20 * mm / image_height)
+        sections.append(PDFImage(io.BytesIO(image_bytes), width=image_width * scale, height=image_height * scale))
+    sections.append(table)
+    sections.append(Paragraph("Unpaid site expenses", X.H2))
+    if department_id:
+        sections.append(Paragraph(
+            "Site expenses are excluded from this department-only pay sheet. Clear the department filter "
+            "to include site expenses.", X.SMALL))
+    elif pending_expenses:
+        sections.append(expense_table)
+    else:
+        sections.append(Paragraph("No unpaid site expenses for this period.", X.SMALL))
+    sections += [
+        Paragraph("Grand total to pay", X.H2),
+        X.make_table(["Wages due (KES)", "Expenses due (KES)", "GRAND TOTAL (KES)"], [],
+                     right_cols={0, 1, 2},
+                     total=[X.kes(g["unpaid_pay"]), X.kes(expenses_due),
+                            X.kes(D(g["unpaid_pay"]) + expenses_due)],
+                     total_font_size=14),
+        Spacer(1, 10), KeepTogether([sign]),
+    ]
+    report_title = f"{company_name} - Pay Sheet" if company_name else "Pay Sheet"
+    pdf = X.make_pdf(report_title, [scope_label(db, sites, department_id), pretty_range(start, end)],
+                     sections, footer_title="Pay Sheet")
     return file_response(pdf, X.PDF_TYPE, f"paysheet_{start}_{end}.pdf")
 
 

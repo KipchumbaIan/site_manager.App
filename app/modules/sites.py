@@ -132,6 +132,7 @@ def delete_site(site_id: int, user=Depends(admin_only), db=Depends(get_db)):
     blockers = [(_n(db, "SELECT COUNT(*) FROM employees WHERE site_id = ?", site_id), "worker"),
                 (_n(db, "SELECT COUNT(*) FROM attendance WHERE site_id = ?", site_id), "attendance record"),
                 (_n(db, "SELECT COUNT(*) FROM wage_payments WHERE site_id = ?", site_id), "wage payment"),
+                (_n(db, "SELECT COUNT(*) FROM site_expenses WHERE site_id = ?", site_id), "expense"),
                 (_n(db, "SELECT COUNT(*) FROM materials WHERE site_id = ?", site_id), "material"),
                 (_n(db, "SELECT COUNT(*) FROM employee_transfers WHERE from_site_id = ? OR to_site_id = ?", site_id, site_id), "transfer")]
     blockers = [_plural(n, w) for n, w in blockers if n]

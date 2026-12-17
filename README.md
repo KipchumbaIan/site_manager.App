@@ -93,7 +93,9 @@ copied to Neon automatically; arrange a separate, verified data migration if it 
   stored with each attendance record.
 * **Payroll & reports** (daily / weekly Mon-Sun / monthly / custom): per worker, per department, per site, grand
   total, attendance rate (days worked / days recorded; half-day = 0.5). Export PDF, Excel, CSV; printable
-  **pay sheet** (everyone, with signature column) and **payslips** (one worker or all, with a cash signature line).
+  **pay sheet** (wages and unpaid site expenses, with a combined grand total and signature columns) and
+  **payslips** (one worker or all, with a cash signature line). Admins can set the company name and upload or
+  replace a PNG/JPEG logo under Admin > Settings; both appear on the pay sheet.
 * **Paying wages**: on the Payroll page, **Pay** (one worker) or **Mark all as paid** (everyone in the current
   period, site and department filter). Choose the date, how it was paid (cash / M-Pesa / bank / other) and an
   optional reference such as the M-Pesa code. Paid days drop out of "Balance due", show a **Paid** badge and
@@ -155,7 +157,7 @@ Interactive docs with every endpoint: <http://localhost:8000/docs>. All `/api` c
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /api/auth/login`, `/logout`, `/change-password`, `/forgot-password`, `/reset-password`; `GET /api/auth/me` |
-| Users, settings, audit (Admin) | `GET/POST /api/users`, `PATCH /api/users/{id}`, `GET/PUT /api/settings`, `GET /api/audit` |
+| Users, settings, audit (Admin) | `GET/POST /api/users`, `PATCH /api/users/{id}`, `GET/PUT /api/settings`, `GET/PUT /api/settings/company`, `GET /api/audit` |
 | Sites, departments | `GET/POST /api/sites`, `PATCH/DELETE /api/sites/{id}`, `GET/POST /api/departments`, `PATCH/DELETE /api/departments/{id}` |
 | Workers | `GET/POST /api/employees`, `GET/PATCH/DELETE /api/employees/{id}`, `POST .../transfer`, `POST .../restore` |
 | Attendance | `GET/PUT /api/attendance/sheet` |

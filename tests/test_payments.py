@@ -53,6 +53,37 @@ def test_pay_everyone_in_scope_and_dashboard_balance(client, admin):
     assert after >= 0
 
 
+def test_pay_all_includes_and_settles_site_expenses(client, admin):
+    site = site_by_name(client, admin, "Riverside Apartments")
+    expense = client.post("/api/expenses", headers=admin, json={
+        "site_id": site["id"], "expense_date": TODAY, "category": "Equipment",
+        "amount": 4250.50, "payment_method": "cash",
+    })
+    assert expense.status_code == 201
+    eid = expense.json()["id"]
+
+    r = pay(client, admin, TODAY, TODAY, site_id=site["id"], include_expenses=True, method="mpesa")
+    assert r.status_code == 201
+    assert r.json()["expenses"] == 1
+    assert r.json()["expenses_total"] == 4250.5
+    assert r.json()["total"] == r.json()["wage_total"] + 4250.5
+
+    entry = client.get(f"/api/expenses?site_id={site['id']}&start={TODAY}&end={TODAY}", headers=admin).json()["expenses"][0]
+    assert entry["id"] == eid and entry["paid_on"] == TODAY and entry["payment_method"] == "mpesa"
+    assert client.patch(f"/api/expenses/{eid}", headers=admin, json={"amount": 5000}).status_code == 409
+    assert client.delete(f"/api/expenses/{eid}", headers=admin).status_code == 409
+    payment_report = client.get(f"/api/payments?start={TODAY}&end={TODAY}&site_id={site['id']}", headers=admin).json()
+    assert len(payment_report) == 1
+    assert payment_report[0]["type"] == "expense" and payment_report[0]["amount"] == 4250.5
+
+    report = client.get(f"/api/reports/payroll?start={TODAY}&end={TODAY}&site_id={site['id']}", headers=admin).json()
+    assert report["expenses"]["total"] == report["expenses"]["paid"] == 4250.5
+    assert report["expenses"]["unpaid"] == 0
+    assert report["sites"][0]["total_site_cost"] == report["sites"][0]["total_pay"] + 4250.5
+    again = pay(client, admin, TODAY, TODAY, site_id=site["id"], include_expenses=True)
+    assert again.status_code == 422
+
+
 def test_payment_validation(client, admin):
     e, d = fixed_week(client, admin)
     lo, hi = min(d), max(d)

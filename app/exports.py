@@ -94,10 +94,13 @@ def _footer(title):
     return draw
 
 
-def make_table(headers, rows, col_widths=None, right_cols=(), total=None, row_height=None):
+def make_table(headers, rows, col_widths=None, right_cols=(), total=None, row_height=None, total_font_size=None):
     """A styled table. right_cols are numeric columns; row_height makes rows tall (for signatures)."""
-    def cell(v, bold=False, right=False):
-        st = ParagraphStyle("c", parent=CELLB if bold else CELL, alignment=2 if right else 0)
+    def cell(v, bold=False, right=False, font_size=None):
+        options = {"alignment": 2 if right else 0}
+        if font_size:
+            options.update(fontSize=font_size, leading=font_size * 1.2)
+        st = ParagraphStyle("c", parent=CELLB if bold else CELL, **options)
         return Paragraph(escape(str(v)), st)
 
     data = [[Paragraph(f"<font color='white'><b>{escape(h)}</b></font>",
@@ -106,7 +109,8 @@ def make_table(headers, rows, col_widths=None, right_cols=(), total=None, row_he
     for r in rows:
         data.append([cell(v, right=i in right_cols) for i, v in enumerate(r)])
     if total:
-        data.append([cell(v, bold=True, right=i in right_cols) for i, v in enumerate(total)])
+        data.append([cell(v, bold=True, right=i in right_cols, font_size=total_font_size)
+                     for i, v in enumerate(total)])
     heights = None
     if row_height:  # tall rows leave room to sign by hand
         heights = [None] + [row_height] * len(rows) + ([None] if total else [])

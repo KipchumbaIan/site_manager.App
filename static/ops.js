@@ -45,17 +45,36 @@ App.pages.reports = async (view) => {
   function payTab() {
     const list = RP.payments;
     if (!list) return loading();
-    if (!list.length) return '<p class="empty">No wage payments recorded for this period yet.</p>';
-    return `<div class="table-wrap"><table><thead><tr><th>Paid on</th><th class="name">Worker</th><th>Days covered</th><th class="num">Amount (KES)</th><th>How</th><th>Recorded by</th><th></th></tr></thead><tbody>
-      ${list.map((p) => `<tr><td>${fmtShort(p.paid_on)}</td><td class="name">${esc(p.full_name)}${App.sites.length > 1 ? `<br><small>${esc(p.site_name)}</small>` : ''}</td>
-        <td>${rangeLabel(p.period_start, p.period_end)}<br><small>${p.days_count} day${p.days_count === 1 ? '' : 's'}</small></td>
+    if (!list.length) return '<p class="empty">No wage or expense payments recorded for this period yet.</p>';
+    const total = list.reduce((sum, p) => sum + (p.voided ? 0 : Number(p.amount)), 0);
+    return `<div class="table-wrap"><table><thead><tr><th>Paid on</th><th class="name">Worker / expense</th><th>Details</th><th class="num">Amount (KES)</th><th>How</th><th>Recorded by</th><th></th></tr></thead><tbody>
+      ${list.map((p) => `<tr><td>${fmtShort(p.paid_on)}</td><td class="name">${p.type === 'expense' ? `<span class="chip">Expense</span><br>${esc(p.category)}` : esc(p.full_name)}${App.sites.length > 1 ? `<br><small>${esc(p.site_name)}</small>` : ''}</td>
+        <td>${p.type === 'expense' ? `${fmtShort(p.period_start)}${p.description ? `<br><small>${esc(p.description)}</small>` : ''}` : `${rangeLabel(p.period_start, p.period_end)}<br><small>${p.days_count} day${p.days_count === 1 ? '' : 's'}</small>`}</td>
         <td class="num"><b>${num(p.amount)}</b></td><td>${METHOD[p.method]}${p.reference ? `<br><small>${esc(p.reference)}</small>` : ''}</td><td>${esc(p.paid_by_name || '')}</td>
-        <td>${p.voided ? '<span class="chip bad">Cancelled</span>' : (isAdmin() ? `<button class="btn small danger" data-void="${p.id}">Cancel</button>` : '')}</td></tr>`).join('')}</tbody></table></div>`;
+        <td>${p.type === 'expense' ? '<span class="chip ok">Paid</span>' : (p.voided ? '<span class="chip bad">Cancelled</span>' : (isAdmin() ? `<button class="btn small danger" data-void="${p.id}">Cancel</button>` : ''))}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="3">Total payments and expenses</td><td class="num"><b>${kes(total)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`;
+  }
+
+  function expensesTab() {
+    const expenses = RP.data.expenses;
+    return `<div class="stats"><div class="stat"><b>${kes(expenses.total)}</b><span>Total expenses</span></div>
+      <div class="stat due"><b>${kes(expenses.unpaid)}</b><span>Expenses to pay</span></div>
+      <div class="stat"><b>${kes(expenses.paid)}</b><span>Expenses paid</span></div>
+      <div class="stat"><b>${expenses.count}</b><span>Expense entries</span></div></div>
+      ${expenses.entries.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th>${App.sites.length > 1 ? '<th>Site</th>' : ''}
+        <th>Category</th><th>Description</th><th class="num">Amount (KES)</th><th>Status</th></tr></thead><tbody>
+        ${expenses.entries.map((e) => `<tr><td>${fmtShort(e.expense_date)}</td>${App.sites.length > 1 ? `<td>${esc(e.site_name)}</td>` : ''}
+          <td><span class="chip">${esc(e.category)}</span></td><td>${esc(e.description)}${e.notes ? `<br><small>${esc(e.notes)}</small>` : ''}</td>
+          <td class="num"><b>${num(e.amount)}</b></td><td>${e.paid_on ? `<span class="chip ok">Paid ${fmtShort(e.paid_on)}</span>` : '<span class="chip warn">Unpaid</span>'}</td></tr>`).join('')}
+        </tbody><tfoot><tr><td colspan="${App.sites.length > 1 ? 4 : 3}">Total expenses</td><td class="num"><b>${kes(expenses.total)}</b></td><td></td></tr></tfoot></table></div>`
+      : '<p class="empty">No expenses recorded for this period.</p>'}`;
   }
 
   function paint() {
     const d = RP.data, g = d.grand_total;
-    const tabs = [['pay', 'Pay'], ['paid', 'Payments'], ['att', 'Attendance'], ['dept', 'Departments & sites']];
+    const expensesDue = RP.dept ? 0 : d.expenses.unpaid;
+    const combinedDue = g.unpaid_pay + expensesDue;
+    const tabs = [['pay', 'Pay'], ['paid', 'Payments'], ['expenses', 'Expenses'], ['att', 'Attendance'], ['dept', 'Departments & sites']];
     const pay = `<div class="table-wrap"><table><thead><tr><th class="name">Worker</th><th class="num">Balance due</th><th>Pay</th><th class="num">Earned</th><th class="num">Paid</th>
         <th class="num">Present</th><th class="num">Half</th><th class="num">Absent</th><th class="num">OT hrs</th></tr></thead><tbody>
       ${d.employees.map((e) => `<tr><td class="name">${esc(e.full_name)}${e.removed ? ' <span class="chip bad">Removed</span>' : ''}</td><td class="num"><b>${num(e.unpaid_pay)}</b></td><td>${dueCell(e)}</td>
@@ -71,20 +90,21 @@ App.pages.reports = async (view) => {
       ${d.employees.map((e) => `<tr><td class="name">${esc(e.full_name)}</td><td class="num">${e.days_recorded}</td><td class="num">${e.present}</td><td class="num">${e.half_days}</td><td class="num">${e.absent}</td><td class="num">${num(e.days_worked)}</td><td class="num">${rateChip(e.attendance_rate)}</td></tr>`).join('')}</tbody></table></div>`;
     const dept = `<h2 class="section">By department</h2><div class="table-wrap"><table><thead><tr><th class="name">Department</th><th>Site</th><th class="num">Workers</th><th class="num">Present</th><th class="num">Half</th><th class="num">Absent</th><th class="num">Earned (KES)</th><th class="num">Due (KES)</th></tr></thead><tbody>
       ${d.departments.map((x) => `<tr><td class="name">${esc(x.department_name)}</td><td>${esc(x.site_name)}</td><td class="num">${x.employees}</td><td class="num">${x.present}</td><td class="num">${x.half_days}</td><td class="num">${x.absent}</td><td class="num"><b>${num(x.total_pay)}</b></td><td class="num">${num(x.unpaid_pay)}</td></tr>`).join('')}</tbody></table></div>
-      <h2 class="section">By site</h2><div class="table-wrap"><table><thead><tr><th class="name">Site</th><th class="num">Workers</th><th class="num">Overtime (KES)</th><th class="num">Earned (KES)</th><th class="num">Paid (KES)</th><th class="num">Due (KES)</th></tr></thead><tbody>
-      ${d.sites.map((x) => `<tr><td class="name">${esc(x.site_name)}</td><td class="num">${x.employees}</td><td class="num">${num(x.overtime_pay)}</td><td class="num"><b>${num(x.total_pay)}</b></td><td class="num">${num(x.paid_pay)}</td><td class="num">${num(x.unpaid_pay)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td class="name">Grand total</td><td class="num">${g.employees}</td><td class="num">${num(g.overtime_pay)}</td><td class="num">${num(g.total_pay)}</td><td class="num">${num(g.paid_pay)}</td><td class="num">${num(g.unpaid_pay)}</td></tr></tfoot></table></div>`;
-    const bodies = { pay, paid: payTab(), att, dept };
+      <h2 class="section">By site</h2><div class="table-wrap"><table><thead><tr><th class="name">Site</th><th class="num">Workers</th><th class="num">Overtime (KES)</th><th class="num">Wages earned (KES)</th><th class="num">Wages paid (KES)</th><th class="num">Wages due (KES)</th><th class="num">Expenses (KES)</th><th class="num">Expenses due (KES)</th><th class="num">Site total cost (KES)</th><th class="num">Total to pay (KES)</th></tr></thead><tbody>
+      ${d.sites.map((x) => `<tr><td class="name">${esc(x.site_name)}</td><td class="num">${x.employees}</td><td class="num">${num(x.overtime_pay)}</td><td class="num"><b>${num(x.total_pay)}</b></td><td class="num">${num(x.paid_pay)}</td><td class="num">${num(x.unpaid_pay)}</td><td class="num">${num(x.expenses_total)}</td><td class="num">${num(x.expenses_due)}</td><td class="num"><b>${kes(x.total_site_cost)}</b></td><td class="num"><b>${kes(x.unpaid_pay + x.expenses_due)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td class="name">Grand total</td><td class="num">${g.employees}</td><td class="num">${num(g.overtime_pay)}</td><td class="num">${num(g.total_pay)}</td><td class="num">${num(g.paid_pay)}</td><td class="num">${num(g.unpaid_pay)}</td><td class="num">${kes(d.expenses.total)}</td><td class="num">${kes(d.expenses.unpaid)}</td><td class="num"><b>${kes(g.total_site_cost)}</b></td><td class="num"><b>${kes(g.unpaid_pay + d.expenses.unpaid)}</b></td></tr></tfoot></table></div>`;
+    const bodies = { pay, paid: payTab(), expenses: expensesTab(), att, dept };
     out.innerHTML = `
       <p class="muted">${rangeLabel(d.start, d.end)}</p>
-      <div class="stats"><div class="stat ${g.unpaid_pay > 0 ? 'due' : ''}"><b>${kes(g.unpaid_pay)}</b><span>Balance due</span></div><div class="stat"><b>${kes(g.total_pay)}</b><span>Total earned</span></div>
-        <div class="stat"><b>${kes(g.paid_pay)}</b><span>Already paid</span></div><div class="stat"><b>${g.employees}</b><span>Workers with records</span></div></div>
-      <div class="btn-row" style="margin-bottom:.6rem"><button class="btn primary" data-payall ${g.unpaid_pay > 0 ? '' : 'disabled'}>Mark all as paid</button></div>
+      <div class="stats"><div class="stat ${combinedDue > 0 ? 'due' : ''}"><b>${kes(combinedDue)}</b><span>Total to pay</span></div><div class="stat"><b>${kes(g.unpaid_pay)}</b><span>Wages due</span></div>
+        <div class="stat"><b>${kes(d.expenses.unpaid)}</b><span>Expenses due</span></div><div class="stat"><b>${kes(g.paid_pay + d.expenses.paid)}</b><span>Wages and expenses paid</span></div></div>
+      <div class="btn-row" style="margin-bottom:.6rem"><button class="btn primary" data-payall ${combinedDue > 0 ? '' : 'disabled'}>Mark all as paid</button>
+        ${RP.dept && d.expenses.unpaid > 0 ? '<span class="hint">Clear the department filter to include site expenses in payment.</span>' : ''}</div>
       <div class="btn-row" style="margin-bottom:1rem">
         <button class="btn small" data-exp="pdf">PDF</button><button class="btn small" data-exp="xlsx">Excel</button><button class="btn small" data-exp="csv">CSV</button>
         <button class="btn small" data-sheet>Pay sheet (PDF)</button><button class="btn small" data-slips>All payslips (PDF)</button></div>
       <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${RP.tab === k}">${l}</button>`).join('')}</div>
-      ${d.employees.length || RP.tab === 'paid' ? bodies[RP.tab] : '<p class="empty">No attendance recorded for this selection.</p>'}`;
+      ${d.employees.length || RP.tab === 'paid' || RP.tab === 'expenses' || (RP.tab === 'pay' && d.expenses.unpaid > 0) ? bodies[RP.tab] : '<p class="empty">No attendance recorded for this selection.</p>'}`;
   }
 
   async function loadPayments() {
@@ -106,11 +126,13 @@ App.pages.reports = async (view) => {
   /** Ask how it was paid, then record the payment for one worker or everyone in the current selection. */
   function payDialog(employee) {
     const d = RP.data, g = d.grand_total;
-    const due = employee ? employee.unpaid_pay : g.unpaid_pay;
-    const who = employee ? employee.full_name : `${d.employees.filter((e) => e.unpaid_pay > 0).length} workers`;
+    const includeExpenses = !employee && !RP.dept;
+    const expenseDue = includeExpenses ? d.expenses.unpaid : 0;
+    const due = employee ? employee.unpaid_pay : g.unpaid_pay + expenseDue;
+    const who = employee ? employee.full_name : `${d.employees.filter((e) => e.unpaid_pay > 0).length} workers and ${kes(expenseDue)} in site expenses`;
     formModal(employee ? `Pay ${employee.full_name}` : 'Mark all as paid',
-      `<div class="alertbox" style="background:var(--soft);color:var(--ink);border-color:var(--line)">Recording <b>${kes(due)}</b> as paid to ${esc(who)} for ${rangeLabel(d.start, d.end)}.
-        Those days will be locked. This does not move any money; it records that you paid.</div>
+      `<div class="alertbox" style="background:var(--soft);color:var(--ink);border-color:var(--line)">Recording <b>${kes(due)}</b> as paid${employee ? ` to ${esc(who)}` : ` for ${esc(who)}`} for ${rangeLabel(d.start, d.end)}.
+        ${employee ? 'Those days will be locked.' : `This includes ${kes(g.unpaid_pay)} in wages and ${kes(expenseDue)} in site expenses.`} This does not move any money; it records that you paid.</div>
       ${fld('Date paid', input('paid_on', { type: 'date', value: App.today, required: true, attrs: `max="${App.today}"` }))}
       ${fld('How was it paid?', select('method', [['cash', 'Cash'], ['mpesa', 'M-Pesa'], ['bank', 'Bank'], ['other', 'Other']], 'cash'))}
       ${fld('Reference (optional)', input('reference', { attrs: 'maxlength="100" placeholder="M-Pesa code, cheque no…"' }))}
@@ -118,8 +140,8 @@ App.pages.reports = async (view) => {
       async (v) => {
         const r = await api('/payments', { method: 'POST', body: { start: d.start, end: d.end, site_id: RP.site ? Number(RP.site) : null,
           department_id: RP.dept ? Number(RP.dept) : null, employee_ids: employee ? [employee.employee_id] : null,
-          paid_on: v.paid_on, method: v.method, reference: v.reference || null, notes: v.notes || null } });
-        toast(`${kes(r.total)} recorded as paid to ${r.workers} worker${r.workers === 1 ? '' : 's'}`, 'ok');
+          include_expenses: includeExpenses, paid_on: v.paid_on, method: v.method, reference: v.reference || null, notes: v.notes || null } });
+        toast(`${kes(r.total)} recorded as paid (${kes(r.wage_total ?? r.total)} wages, ${kes(r.expenses_total ?? 0)} expenses)`, 'ok');
         await load();
       });
   }
@@ -274,6 +296,95 @@ App.pages.materials = async (view, params) => {
   await load();
 };
 
+/* ====================== Expenses ====================== */
+const EX = { site: '', start: monthStart(), end: App.today, category: '', q: '' };
+const EXPENSE_METHOD = { cash: 'Cash', mpesa: 'M-Pesa', bank: 'Bank', other: 'Other' };
+
+App.pages.expenses = async (view) => {
+  if (App.sites.length === 1) EX.site = String(App.sites[0].id);
+  view.innerHTML = `
+    <div class="page-head"><h1>Expenses</h1><button class="btn primary" id="add-expense">+ Add expense</button></div>
+    <div class="filters">
+      ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(true), EX.site)}</label>` : ''}
+      <label class="fld"><span>From</span>${input('start', { type: 'date', value: EX.start })}</label>
+      <label class="fld"><span>To</span>${input('end', { type: 'date', value: EX.end, attrs: `max="${App.today}"` })}</label>
+      <label class="fld wide"><span>Search</span><input type="search" name="q" value="${esc(EX.q)}" placeholder="Category, description or reference" autocomplete="off"></label>
+    </div>
+    <div id="expense-list">${loading()}</div>`;
+  const list = $('#expense-list', view);
+  let data = { expenses: [], total: 0 };
+
+  const expenseFields = (e = null) => {
+    const site = e ? e.site_id : (EX.site || String((App.sites.find((s) => s.status === 'active') || App.sites[0]).id));
+    return `${App.sites.length > 1 ? fld('Site', select('site_id', siteOpts(), site)) : `<input type="hidden" name="site_id" value="${site}">`}
+      <div class="grid2">${fld('Expense date', input('expense_date', { type: 'date', value: e ? e.expense_date : App.today, required: true, attrs: `max="${App.today}"` }))}
+      ${fld('Amount (KES)', input('amount', { type: 'number', value: e ? e.amount : '', required: true, attrs: 'min="0.01" max="100000000" step="0.01" inputmode="decimal"' }))}</div>
+      ${fld('Category', input('category', { value: e ? e.category : '', required: true, attrs: 'maxlength="60" list="expense-categories" placeholder="Transport, Fuel, Meals…"' }))}
+      <datalist id="expense-categories"><option>Transport</option><option>Fuel</option><option>Materials</option><option>Meals</option><option>Equipment</option><option>Utilities</option><option>Other</option></datalist>
+      ${fld('Description', input('description', { value: e ? e.description : '', attrs: 'maxlength="200" placeholder="What was purchased or paid for?"' }))}
+      <div class="grid2">${fld('Payment method', select('payment_method', [['cash', 'Cash'], ['mpesa', 'M-Pesa'], ['bank', 'Bank'], ['other', 'Other']], e ? e.payment_method : 'cash'))}
+      ${fld('Reference (optional)', input('reference', { value: e ? e.reference : '', attrs: 'maxlength="100" placeholder="Receipt, M-Pesa code…"' }))}</div>
+      ${fld('Notes (optional)', input('notes', { value: e ? e.notes : '', attrs: 'maxlength="300"' }))}`;
+  };
+
+  async function load() {
+    list.innerHTML = loading();
+    try {
+      data = await api('/expenses?' + qs({ site_id: EX.site, start: EX.start, end: EX.end, q: EX.q }));
+      list.innerHTML = `
+        <div class="stats"><div class="stat due"><b>${kes(data.total)}</b><span>Total expenses</span></div><div class="stat"><b>${data.expenses.length}</b><span>Entries</span></div></div>
+        ${data.expenses.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th class="num">Amount (KES)</th><th>Method</th><th>Status</th><th></th></tr></thead><tbody>
+          ${data.expenses.map((e) => `<tr><td>${fmtShort(e.expense_date)}</td><td><span class="chip">${esc(e.category)}</span>${App.sites.length > 1 ? `<br><small>${esc(e.site_name)}</small>` : ''}</td>
+          <td>${esc(e.description || '')}${e.notes ? `<br><small>${esc(e.notes)}</small>` : ''}</td><td class="num"><b>${num(e.amount)}</b></td>
+          <td>${EXPENSE_METHOD[e.payment_method]}${e.reference ? `<br><small>${esc(e.reference)}</small>` : ''}</td>
+          <td>${e.paid_on ? `<span class="chip ok">Paid ${fmtShort(e.paid_on)}</span>` : '<span class="chip warn">Unpaid</span>'}</td>
+          <td>${e.paid_on ? '' : `<button class="btn small" data-edit-expense="${e.id}">Edit</button>`}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td class="name" colspan="3">Total</td><td class="num"><b>${kes(data.total)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`
+        : '<p class="empty">No expenses recorded for this selection.</p>'}`;
+    } catch (ex) { list.innerHTML = `<p class="form-error">${esc(ex.message)}</p>`; }
+  }
+
+  $('#add-expense', view).onclick = () => formModal('Add expense', expenseFields(), 'Add expense', async (v) => {
+    await api('/expenses', { method: 'POST', body: {
+      site_id: Number(v.site_id), expense_date: v.expense_date, category: v.category,
+      description: v.description || null, amount: Number(v.amount), payment_method: v.payment_method,
+      reference: v.reference || null, notes: v.notes || null,
+    } });
+    toast('Expense added', 'ok');
+    await load();
+  });
+
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-edit-expense]');
+    if (!b) return;
+    const expense = data.expenses.find((x) => String(x.id) === b.dataset.editExpense);
+    formModal('Edit expense', expenseFields(expense), 'Save', async (v) => {
+      await api('/expenses/' + expense.id, { method: 'PATCH', body: {
+        expense_date: v.expense_date, category: v.category, description: v.description || null,
+        amount: Number(v.amount), payment_method: v.payment_method,
+        reference: v.reference || null, notes: v.notes || null,
+      } });
+      toast('Expense saved', 'ok');
+      await load();
+    }, { onMount: (form, m) => deleteButton(form, m, 'Delete this expense?', '/expenses/' + expense.id, 'Expense deleted', load) });
+  });
+
+  let timer;
+  view.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.name === 'site') EX.site = t.value;
+    else if (t.name === 'start') EX.start = t.value;
+    else if (t.name === 'end') EX.end = t.value;
+    else return;
+    load();
+  });
+  $('[name=q]', view).addEventListener('input', (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { EX.q = e.target.value; load(); }, 250);
+  });
+  await load();
+};
+
 /* ====================== Admin ====================== */
 const AD = { tab: 'sites' };
 
@@ -363,11 +474,68 @@ const adminTabs = {
   },
 
   async settings(box) {
-    box.innerHTML = `<form class="card" novalidate><h3>Overtime</h3><p class="hint">Hourly rate = daily wage ÷ 8. Overtime pay = hours × hourly rate × multiplier.
+    const company = await api('/settings/company');
+    box.innerHTML = `<form class="card" id="company-form" novalidate><h3>Company details</h3>
+      <p class="hint">This name and logo appear on the pay sheet. Upload a PNG or JPEG logo up to 1 MB.</p>
+      ${fld('Company name', input('company_name', { value: company.company_name, required: true, attrs: 'maxlength="120"' }))}
+      ${fld('Company logo', '<input name="logo" type="file" accept="image/png,image/jpeg">')}
+      <div class="company-logo-preview" id="company-logo-preview">${company.logo_data ? `<img src="${esc(company.logo_data)}" alt="Current company logo">` : '<span class="muted">No logo uploaded</span>'}</div>
+      <div class="btn-row"><button class="btn primary" type="submit">Save company details</button>
+        <button class="btn danger" id="remove-company-logo" type="button" ${company.logo_data ? '' : 'disabled'}>Remove logo</button></div></form>
+      <form class="card" id="overtime-form" novalidate><h3>Overtime</h3><p class="hint">Hourly rate = daily wage ÷ 8. Overtime pay = hours × hourly rate × multiplier.
       A change applies to overtime entered from now on; days already saved keep the multiplier they were saved with.</p>
       ${fld('Overtime multiplier', input('overtime_multiplier', { type: 'number', value: App.settings.overtime_multiplier, required: true, attrs: 'min="0.1" max="5" step="0.05"' }))}
       <button class="btn primary" type="submit">Save</button></form>`;
-    $('form', box).addEventListener('submit', async (e) => {
+    const companyForm = $('#company-form', box), logoInput = companyForm.elements.logo;
+    let selectedLogo = '';
+    const readLogo = (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read the logo file'));
+      reader.onerror = () => reject(new Error('Could not read the logo file'));
+      reader.readAsDataURL(file);
+    });
+    logoInput.addEventListener('change', async () => {
+      selectedLogo = '';
+      if (!logoInput.files.length) return;
+      const file = logoInput.files[0];
+      if (file.size > 1024 * 1024 || !['image/png', 'image/jpeg'].includes(file.type)) {
+        logoInput.value = '';
+        toast('Choose a PNG or JPEG logo no larger than 1 MB', 'err');
+        return;
+      }
+      try {
+        selectedLogo = await readLogo(file);
+        $('#company-logo-preview', box).innerHTML = `<img src="${esc(selectedLogo)}" alt="Selected company logo">`;
+      } catch (ex) { toast(ex.message, 'err'); }
+    });
+    companyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!companyForm.reportValidity()) return;
+      const btn = $('[type=submit]', companyForm);
+      btn.disabled = true;
+      try {
+        const body = { company_name: companyForm.elements.company_name.value };
+        if (selectedLogo) body.logo_data = selectedLogo;
+        const result = await api('/settings/company', { method: 'PUT', body });
+        App.settings = { ...App.settings, ...result };
+        toast('Company details saved', 'ok');
+        await adminTabs.settings(box);
+      } catch (ex) { toast(ex.message, 'err'); btn.disabled = false; }
+    });
+    $('#remove-company-logo', box).addEventListener('click', async (e) => {
+      if (!(await confirmBox('Remove the company logo from future pay sheets?', { ok: 'Remove logo', danger: true }))) return;
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const result = await api('/settings/company', { method: 'PUT', body: {
+          company_name: companyForm.elements.company_name.value, logo_data: null,
+        } });
+        App.settings = { ...App.settings, ...result };
+        toast('Company logo removed', 'ok');
+        await adminTabs.settings(box);
+      } catch (ex) { toast(ex.message, 'err'); btn.disabled = false; }
+    });
+    $('#overtime-form', box).addEventListener('submit', async (e) => {
       e.preventDefault();
       try { App.settings = await api('/settings', { method: 'PUT', body: { overtime_multiplier: Number(e.target.elements.overtime_multiplier.value) } }); toast('Saved', 'ok'); }
       catch (ex) { toast(ex.message, 'err'); }

@@ -155,9 +155,10 @@ const ICON = {
   attendance: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M8 12.4l3 3 5-6"/>',
   reports: '<path d="M5.5 3.5h9l4 4v13h-13z"/><path d="M8.5 16.5v-3M12 16.5v-6M15.5 16.5v-4"/>',
   materials: '<path d="M3.5 7.5L12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5L12 11.5l8.5-4M12 11.5v9"/>',
+  expenses: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 15h4M15 15h2"/>',
   admin: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
 };
-const NAV = [['dashboard', 'Dashboard'], ['employees', 'Workers'], ['attendance', 'Attendance'], ['reports', 'Payroll'], ['materials', 'Materials'], ['admin', 'Admin']];
+const NAV = [['dashboard', 'Dashboard'], ['employees', 'Workers'], ['attendance', 'Attendance'], ['reports', 'Payroll'], ['materials', 'Materials'], ['expenses', 'Expenses'], ['admin', 'Admin']];
 const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1c2b36"/><path d="M6 22h20M9 22v-6h14v6M12 16v-4h8v4" fill="none" stroke="#f2a900" stroke-width="2.4" stroke-linejoin="round"/></svg>';
 
 function renderShell() {

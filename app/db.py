@@ -15,7 +15,7 @@ IntegrityError = (sqlite3.IntegrityError, psycopg.IntegrityError)
 
 _ID_TABLES = {
     "audit_log", "attendance", "departments", "employee_transfers", "employee_wage_history",
-    "employees", "material_transactions", "materials", "sites", "users", "wage_payments",
+    "employees", "material_transactions", "materials", "sites", "site_expenses", "users", "wage_payments",
 }
 
 
@@ -135,10 +135,23 @@ def _migrate(conn) -> None:
             "ALTER TABLE attendance ADD COLUMN IF NOT EXISTS "
             "payment_id INTEGER REFERENCES wage_payments(id)"
         )
+        if conn.execute("SELECT to_regclass('site_expenses') AS table_name").fetchone()["table_name"]:
+            conn.execute("ALTER TABLE site_expenses ADD COLUMN IF NOT EXISTS paid_on TEXT")
+            conn.execute(
+                "ALTER TABLE site_expenses ADD COLUMN IF NOT EXISTS "
+                "paid_by INTEGER REFERENCES users(id)"
+            )
     else:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(attendance)")}
         if "payment_id" not in cols:
             conn.execute("ALTER TABLE attendance ADD COLUMN payment_id INTEGER REFERENCES wage_payments(id)")
+        tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "site_expenses" in tables:
+            expense_cols = {r["name"] for r in conn.execute("PRAGMA table_info(site_expenses)")}
+            if "paid_on" not in expense_cols:
+                conn.execute("ALTER TABLE site_expenses ADD COLUMN paid_on TEXT")
+            if "paid_by" not in expense_cols:
+                conn.execute("ALTER TABLE site_expenses ADD COLUMN paid_by INTEGER REFERENCES users(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_attendance_payment ON attendance(payment_id)")
 
 

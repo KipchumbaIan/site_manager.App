@@ -89,6 +89,8 @@ button.card { display: block; width: 100%; text-align: left; color: inherit; fon
 button.card:hover { border-color: var(--ink-2); }
 .cards { display: grid; gap: .75rem; grid-template-columns: 1fr; }
 .cards .card { margin: 0; }
+.company-logo-preview { min-height: 3rem; margin: .25rem 0 .8rem; }
+.company-logo-preview img { max-width: 180px; max-height: 90px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; padding: .35rem; background: #fff; }
 @media (min-width: 700px) { .cards.two { grid-template-columns: 1fr 1fr; } .cards.three { grid-template-columns: repeat(3, 1fr); } }
 .stats { display: grid; gap: .6rem; grid-template-columns: repeat(2, 1fr); margin-bottom: 1rem; }
 @media (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }

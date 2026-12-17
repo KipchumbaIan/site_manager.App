@@ -9,14 +9,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import init_db
-from .modules import attendance, auth, dashboard, employees, inventory, payments, payroll, reports, sites
+from .modules import attendance, auth, dashboard, employees, expenses, inventory, payments, payroll, reports, sites
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Construction Site Management", version="1.0")
 init_db()
 
-for module in (auth, sites, employees, attendance, payroll, payments, reports, inventory, dashboard):
+for module in (auth, sites, employees, attendance, payroll, payments, reports, inventory, expenses, dashboard):
     app.include_router(module.router)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)  # smaller downloads on slow connections
