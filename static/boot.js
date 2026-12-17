@@ -1,5 +1,13 @@
 'use strict';
 /* Starts the app once every page module has registered itself. */
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/service-worker.js').catch(error => {
+      console.error('Unable to register the offline app shell:', error);
+    });
+  });
+}
+
 (async () => {
   const resetToken = new URLSearchParams(location.hash.slice(1)).get('reset_token');
   if (resetToken) {

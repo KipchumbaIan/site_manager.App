@@ -15,6 +15,8 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 Open <http://localhost:8000>. From a phone on the same Wi-Fi, use `http://<your-computer-ip>:8000`.
+To install it on Android, open the deployed HTTPS address in Chrome and choose **Install app** from the menu.
+The installed app uses the same server and login as the website; internet access is required for live data.
 
 | Login      | Password       | Role                                    |
 |------------|----------------|-----------------------------------------|
