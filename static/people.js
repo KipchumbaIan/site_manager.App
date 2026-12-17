@@ -191,7 +191,7 @@ App.pages.attendance = async (view, params) => {
   function paintAll() {
     if (!AT.rows.length) { sheet.innerHTML = '<p class="empty">No active workers on this site for this date.</p>'; summary.innerHTML = ''; return; }
     sheet.innerHTML = AT.rows.map((r, i) => `<div class="att" data-i="${i}">
-      <div class="who"><b>${esc(r.full_name)}</b>${r.employee_removed ? ' <span class="chip bad">Removed</span>' : ''}${r.paid ? ' <span class="chip ok">Paid</span>' : ''}<small>${esc(r.job_role)} · ${esc(r.department_name)}</small></div>
+      <div class="who"><b>${esc(r.full_name)}</b>${r.employee_removed ? ' <span class="chip bad">Removed</span>' : ''}${r.paid ? ' <span class="chip ok">Paid</span>' : ''}${r._offlinePending ? ' <span class="chip warn">Pending sync</span>' : ''}<small>${esc(r.job_role)} · ${esc(r.department_name)}</small></div>
       <div class="seg" role="group" aria-label="Attendance for ${esc(r.full_name)}">
         <button data-st="present" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Present</button><button data-st="half_day" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Half-day</button><button data-st="absent" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Absent</button></div>
       <div class="extra"><input data-ot type="number" min="0" max="16" step="0.25" inputmode="decimal" placeholder="OT hrs" aria-label="Overtime hours" value="${r.ot || ''}" ${r.paid ? 'disabled' : ''}>
@@ -248,7 +248,8 @@ App.pages.attendance = async (view, params) => {
     try {
       const r = await api('/attendance/sheet', { method: 'PUT', body: { site_id: Number(AT.site), date: AT.date, entries } });
       App.dirty = null;
-      toast(r.created + r.updated ? `Saved: ${r.created} new, ${r.updated} changed` : 'Nothing had changed', 'ok');
+      toast(r.queued ? 'Saved on this device. Attendance will sync when online.' :
+        r.created + r.updated ? `Saved: ${r.created} new, ${r.updated} changed` : 'Nothing had changed', 'ok');
       await load();
     } catch (ex) { toast(ex.message, 'err'); }
     btn.disabled = false;

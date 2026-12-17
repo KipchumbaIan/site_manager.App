@@ -5,21 +5,31 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import init_db
 from .modules import attendance, auth, dashboard, employees, expenses, inventory, payments, payroll, reports, sites
+from .offline_sync import idempotent_request
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Construction Site Management", version="1.0")
 init_db()
+app.middleware("http")(idempotent_request)
 
 for module in (auth, sites, employees, attendance, payroll, payments, reports, inventory, expenses, dashboard):
     app.include_router(module.router)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)  # smaller downloads on slow connections
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://localhost", "http://localhost", "capacitor://localhost"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+    expose_headers=["Content-Disposition"],
+)
 
 
 @app.middleware("http")

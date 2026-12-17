@@ -224,7 +224,7 @@ App.pages.materials = async (view, params) => {
     const low = mats.filter((m) => m.low_stock);
     $('#alert', view).innerHTML = low.length && !MT.low ? `<div class="alertbox" role="alert">⚠ ${low.length} item${low.length === 1 ? ' is' : 's are'} below the reorder level: ${low.map((m) => esc(m.name) + (App.sites.length > 1 ? ' (' + esc(m.site_name) + ')' : '')).join(', ')}</div>` : '';
     list.innerHTML = mats.length ? `<div class="cards two">${mats.map((m) => `
-      <article class="card mat" data-id="${m.id}"><header><h3>${esc(m.name)}</h3>${m.low_stock ? '<span class="chip bad">Low stock</span>' : '<span class="chip ok">OK</span>'}</header>
+      <article class="card mat" data-id="${m.id}"><header><h3>${esc(m.name)}</h3>${m._offlinePending ? '<span class="chip warn">Pending sync</span>' : m.low_stock ? '<span class="chip bad">Low stock</span>' : '<span class="chip ok">OK</span>'}</header>
         <div class="row"><div class="grow"><span class="qty num">${num(m.quantity_in_stock, 3)}</span> ${esc(m.unit)}<br>
           <small>Reorder at ${num(m.reorder_level, 3)}${App.sites.length > 1 ? ' · ' + esc(m.site_name) : ''}${m.stock_value != null ? ' · worth ' + kes(m.stock_value) : ''}</small></div></div>
         <div class="btn-row" style="margin-top:.7rem"><button class="btn small primary" data-t="received">Receive</button><button class="btn small" data-t="issued">Issue</button>
@@ -250,7 +250,8 @@ App.pages.materials = async (view, params) => {
       formModal({ received: 'Receive stock', issued: 'Issue stock', returned: 'Return stock' }[type] + ' — ' + m.name, txnForm(m, type), 'Save', async (v) => {
         const r = await api(`/materials/${m.id}/transactions`, { method: 'POST', body: {
           type, quantity: Number(v.quantity), txn_date: v.txn_date, department_id: v.department_id ? Number(v.department_id) : null, person: v.person || null, notes: v.notes || null } });
-        toast(`Saved. ${num(r.quantity_in_stock, 3)} ${m.unit} in stock${r.low_stock ? ' (below reorder level)' : ''}`, r.low_stock ? 'err' : 'ok');
+        toast(r.queued ? `Saved on this device. ${num(r.quantity_in_stock, 3)} ${m.unit} in stock; will sync when online.` :
+          `Saved. ${num(r.quantity_in_stock, 3)} ${m.unit} in stock${r.low_stock ? ' (below reorder level)' : ''}`, r.low_stock ? 'err' : 'ok');
         safeLoad();
       });
     } else if (b.hasAttribute('data-h')) openLedger(m).catch((ex) => toast(ex.message, 'err'));
@@ -258,8 +259,8 @@ App.pages.materials = async (view, params) => {
       formModal('Edit ' + m.name, `${fld('Name', input('name', { value: m.name, required: true }))}<div class="grid2">${fld('Unit', input('unit', { value: m.unit, required: true }))}
         ${fld('Reorder level', input('reorder_level', { type: 'number', value: m.reorder_level, required: true, attrs: 'min="0" step="any"' }))}</div>
         ${fld('Unit cost (KES, optional)', input('unit_cost', { type: 'number', value: m.unit_cost ?? '', attrs: 'min="0" step="0.01"' }), 'Used to show stock value and cost of materials used.')}`, 'Save', async (v) => {
-        await api('/materials/' + m.id, { method: 'PATCH', body: { name: v.name, unit: v.unit, reorder_level: Number(v.reorder_level), unit_cost: v.unit_cost === '' ? null : Number(v.unit_cost) } });
-        toast('Saved', 'ok'); safeLoad();
+        const result = await api('/materials/' + m.id, { method: 'PATCH', body: { name: v.name, unit: v.unit, reorder_level: Number(v.reorder_level), unit_cost: v.unit_cost === '' ? null : Number(v.unit_cost) } });
+        toast(result.queued ? 'Saved on this device. It will sync when online.' : 'Saved', 'ok'); safeLoad();
       });
     }
   });
@@ -272,9 +273,9 @@ App.pages.materials = async (view, params) => {
       <datalist id="units"><option>bags</option><option>tonnes</option><option>pieces</option><option>litres</option><option>kg</option><option>metres</option></datalist>
       <div class="grid2">${fld('Opening stock', input('initial_quantity', { type: 'number', value: 0, required: true, attrs: 'min="0" step="any"' }))}
       ${fld('Unit cost (KES, optional)', input('unit_cost', { type: 'number', attrs: 'min="0" step="0.01"' }))}</div>`, 'Add material', async (v) => {
-      await api('/materials', { method: 'POST', body: { site_id: Number(v.site_id), name: v.name, unit: v.unit, reorder_level: Number(v.reorder_level),
+      const result = await api('/materials', { method: 'POST', body: { site_id: Number(v.site_id), name: v.name, unit: v.unit, reorder_level: Number(v.reorder_level),
         initial_quantity: Number(v.initial_quantity), unit_cost: v.unit_cost === '' ? null : Number(v.unit_cost) } });
-      toast('Material added', 'ok'); safeLoad();
+      toast(result.queued ? 'Material saved on this device. It will sync when online.' : 'Material added', 'ok'); safeLoad();
     });
   };
 
@@ -334,7 +335,7 @@ App.pages.expenses = async (view) => {
       list.innerHTML = `
         <div class="stats"><div class="stat due"><b>${kes(data.total)}</b><span>Total expenses</span></div><div class="stat"><b>${data.expenses.length}</b><span>Entries</span></div></div>
         ${data.expenses.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th class="num">Amount (KES)</th><th>Method</th><th>Status</th><th></th></tr></thead><tbody>
-          ${data.expenses.map((e) => `<tr><td>${fmtShort(e.expense_date)}</td><td><span class="chip">${esc(e.category)}</span>${App.sites.length > 1 ? `<br><small>${esc(e.site_name)}</small>` : ''}</td>
+          ${data.expenses.map((e) => `<tr><td>${fmtShort(e.expense_date)}</td><td><span class="chip">${esc(e.category)}</span>${e._offlinePending ? ' <span class="chip warn">Pending sync</span>' : ''}${App.sites.length > 1 ? `<br><small>${esc(e.site_name)}</small>` : ''}</td>
           <td>${esc(e.description || '')}${e.notes ? `<br><small>${esc(e.notes)}</small>` : ''}</td><td class="num"><b>${num(e.amount)}</b></td>
           <td>${EXPENSE_METHOD[e.payment_method]}${e.reference ? `<br><small>${esc(e.reference)}</small>` : ''}</td>
           <td>${e.paid_on ? `<span class="chip ok">Paid ${fmtShort(e.paid_on)}</span>` : '<span class="chip warn">Unpaid</span>'}</td>
@@ -345,12 +346,12 @@ App.pages.expenses = async (view) => {
   }
 
   $('#add-expense', view).onclick = () => formModal('Add expense', expenseFields(), 'Add expense', async (v) => {
-    await api('/expenses', { method: 'POST', body: {
+    const result = await api('/expenses', { method: 'POST', body: {
       site_id: Number(v.site_id), expense_date: v.expense_date, category: v.category,
       description: v.description || null, amount: Number(v.amount), payment_method: v.payment_method,
       reference: v.reference || null, notes: v.notes || null,
     } });
-    toast('Expense added', 'ok');
+    toast(result.queued ? 'Expense saved on this device. It will sync when online.' : 'Expense added', 'ok');
     await load();
   });
 
@@ -359,12 +360,12 @@ App.pages.expenses = async (view) => {
     if (!b) return;
     const expense = data.expenses.find((x) => String(x.id) === b.dataset.editExpense);
     formModal('Edit expense', expenseFields(expense), 'Save', async (v) => {
-      await api('/expenses/' + expense.id, { method: 'PATCH', body: {
+      const result = await api('/expenses/' + expense.id, { method: 'PATCH', body: {
         expense_date: v.expense_date, category: v.category, description: v.description || null,
         amount: Number(v.amount), payment_method: v.payment_method,
         reference: v.reference || null, notes: v.notes || null,
       } });
-      toast('Expense saved', 'ok');
+      toast(result.queued ? 'Expense saved on this device. It will sync when online.' : 'Expense saved', 'ok');
       await load();
     }, { onMount: (form, m) => deleteButton(form, m, 'Delete this expense?', '/expenses/' + expense.id, 'Expense deleted', load) });
   });
@@ -414,7 +415,12 @@ function deleteButton(form, m, question, path, doneMsg, after) {
   b.onclick = async () => {
     if (!(await confirmBox(question, { ok: 'Delete', danger: true }))) return;
     b.disabled = true;
-    try { await api(path, { method: 'DELETE' }); m.close(); toast(doneMsg, 'ok'); await after(); }
+    try {
+      const result = await api(path, { method: 'DELETE' });
+      m.close();
+      toast(result.queued ? 'Change saved on this device. It will sync when online.' : doneMsg, 'ok');
+      await after();
+    }
     catch (ex) { b.disabled = false; const er = $('.form-error', form); er.textContent = ex.message; er.hidden = false; }
   };
 }

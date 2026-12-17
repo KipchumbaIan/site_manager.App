@@ -1,6 +1,6 @@
 'use strict';
 /* Starts the app once every page module has registered itself. */
-if ('serviceWorker' in navigator && window.isSecureContext) {
+if (!window.SITE_MANAGER_NATIVE && 'serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/service-worker.js').catch(error => {
       console.error('Unable to register the offline app shell:', error);

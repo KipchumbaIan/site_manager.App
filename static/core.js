@@ -11,6 +11,12 @@ const num = (n, d = 2) => Number(n || 0).toLocaleString('en-US', { minimumFracti
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const fmtDate = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fmtShort = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const todayInNairobi = () => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
 const rangeLabel = (a, b) => (a === b ? fmtShort(a) : `${fmtShort(a)} to ${fmtShort(b)}`);
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -42,10 +48,23 @@ async function api(path, { method = 'GET', body, raw = false } = {}) {
   const headers = {};
   if (App.token) headers.Authorization = 'Bearer ' + App.token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const operationId = OfflineStore.supportsMutation(method, path) ? OfflineStore.newOperationId() : null;
+  if (operationId) headers['Idempotency-Key'] = operationId;
+  if (!navigator.onLine && operationId) return OfflineStore.enqueue(operationId, method, path, body);
   let res;
   try {
-    res = await fetch('/api' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
-  } catch {
+    if (!navigator.onLine && method === 'GET') throw new TypeError('Offline');
+    if (method === 'GET' && App.user) await OfflineStore.sync();
+    res = await fetch((window.SITE_MANAGER_API_BASE || '') + '/api' + path, {
+      method, headers, body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    if (method === 'GET') {
+      const cached = await OfflineStore.getCached(path);
+      if (cached.found) return cached.value;
+      throw new Error(cached.error || 'No connection. Check your internet and try again.');
+    }
+    if (operationId) return OfflineStore.enqueue(operationId, method, path, body);
     throw new Error('No connection. Check your internet and try again.');
   }
   if (res.status === 401 && !path.startsWith('/auth/login')) {
@@ -57,7 +76,13 @@ async function api(path, { method = 'GET', body, raw = false } = {}) {
     try { msg = errorText((await res.json()).detail); } catch { /* keep default */ }
     throw new Error(msg);
   }
-  return raw ? res : res.json();
+  if (raw) return res;
+  const result = await res.json();
+  if (method === 'GET') {
+    const savedAt = await OfflineStore.cacheResponse(path, result);
+    return OfflineStore.applyPending(path, result, savedAt);
+  }
+  return result;
 }
 async function download(path) {
   const res = await api(path, { raw: true });
@@ -166,20 +191,38 @@ function renderShell() {
   $('#app').innerHTML = `
     <div class="topbar"><div class="brand">${LOGO}<span>Site Manager</span></div><span class="spacer"></span>
       <button class="userbtn" id="userbtn" aria-label="Account menu">${esc(App.user.full_name)}</button></div>
+    <div class="sync-banner" id="sync-status" role="status" aria-live="polite" hidden>
+      <span id="sync-message"></span><button class="btn small" id="sync-now">Sync now</button></div>
     <nav class="nav" aria-label="Main">${items.map(([k, label]) => `<a href="#/${k}" data-nav="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><span>${label}</span></a>`).join('')}</nav>
     <main id="view" tabindex="-1"></main>`;
   $('#userbtn').onclick = accountSheet;
+  OfflineStore.renderStatus();
 }
 
 function accountSheet() {
   const m = modal('Account', `<dl class="kv"><dt>Name</dt><dd>${esc(App.user.full_name)}</dd><dt>Login</dt><dd>${esc(App.user.username)}</dd>
     <dt>Role</dt><dd>${ROLE[App.user.role]}</dd></dl>
+    <div class="btn-row" style="margin-bottom:1rem"><button class="btn primary" type="button" id="offline-download">Prepare offline data</button>
+      <button class="btn" type="button" id="offline-queue">Offline changes</button></div>
     <form novalidate><h3>Change password</h3><p class="hint">At least 8 characters.</p>
     ${fld('Current password', input('current_password', { type: 'password', required: true, attrs: 'autocomplete="current-password"' }))}
     ${fld('New password', input('new_password', { type: 'password', required: true, attrs: 'minlength="8" autocomplete="new-password"' }))}
     <div class="form-error" hidden role="alert"></div>
     <div class="btn-row"><button class="btn primary" type="submit">Change password</button><button class="btn danger" type="button" id="signout">Sign out</button></div></form>`);
   $('#signout', m.el).onclick = () => { m.close(); signOut(); };
+  $('#offline-queue', m.el).onclick = () => OfflineStore.showQueue();
+  $('#offline-download', m.el).onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const siteCount = await OfflineStore.prefetchForOffline();
+      toast(`Offline data prepared for ${siteCount} site${siteCount === 1 ? '' : 's'}.`, 'ok');
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      button.disabled = false;
+    }
+  };
   const form = $('form', m.el);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -292,6 +335,7 @@ function renderPasswordReset(token) {
 
 async function signOut(expired = false) {
   if (!expired && App.token) { try { await api('/auth/logout', { method: 'POST' }); } catch { /* already invalid */ } }
+  await OfflineStore.clearCache(App.user?.id, App.token);
   App.token = null; App.user = null; App.dirty = null;
   store.del('token');
   location.hash = '';
@@ -340,7 +384,10 @@ async function loadRefs() {
 }
 async function start() {
   const me = await api('/auth/me');
-  App.user = me; App.today = me.today;
+  App.user = me;
+  App.today = (!navigator.onLine || OfflineStore.usingCachedData())
+    ? todayInNairobi()
+    : me.today;
   await loadRefs();
   renderShell();
   await route();

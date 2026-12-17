@@ -1,9 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'site-manager-shell-v2';
+const CACHE_NAME = 'site-manager-shell-v3';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',
+  '/static/mobile-config.js',
+  '/static/offline.js',
   '/static/style.css',
   '/static/core.js',
   '/static/people.js',

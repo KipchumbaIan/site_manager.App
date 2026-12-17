@@ -41,6 +41,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at INTEGER NOT NULL          -- unix seconds
 );
 
+CREATE TABLE IF NOT EXISTS idempotency_records (
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    operation_id  TEXT    NOT NULL,
+    fingerprint   TEXT    NOT NULL,
+    status_code   INTEGER NOT NULL,
+    content_type  TEXT    NOT NULL,
+    response_body TEXT    NOT NULL,
+    created_at    TEXT    NOT NULL,
+    PRIMARY KEY (user_id, operation_id)
+);
+
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     token_hash TEXT    PRIMARY KEY,
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
