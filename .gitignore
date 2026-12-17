@@ -7,3 +7,10 @@ __pycache__/
 !.env.example
 data/*.db
 data/*.db-*
+/mobile/node_modules/
+/mobile/android/.gradle/
+/mobile/android/local.properties
+/mobile/android/.idea/
+/mobile/android/**/build/
+/mobile/android/**/*.jks
+/mobile/android/**/*.keystore

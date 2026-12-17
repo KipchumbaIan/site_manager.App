@@ -1,0 +1,10 @@
+{
+  "appId": "com.kipchumbaian.sitemanager",
+  "appName": "Site Manager",
+  "webDir": "www",
+  "server": {
+    "allowNavigation": [
+      "site-manager-app.onrender.com"
+    ]
+  }
+}
