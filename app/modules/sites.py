@@ -84,7 +84,7 @@ def list_departments(site_id: Optional[int] = None, user=Depends(current_user), 
 
 
 @router.post("/departments", status_code=201)
-def create_department(body: DepartmentIn, user=Depends(admin_only), db=Depends(get_db)):
+def create_department(body: DepartmentIn, user=Depends(current_user), db=Depends(get_db)):
     check_site(user, body.site_id)
     try:
         cur = db.execute("INSERT INTO departments (site_id, name, created_at) VALUES (?,?,?)",

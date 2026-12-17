@@ -105,7 +105,9 @@ App.pages.employees = async (view, params) => {
   if (App.sites.length === 1) EF.site = String(App.sites[0].id);
   if (params.site) EF.site = params.site;
   view.innerHTML = `
-    <div class="page-head"><h1>Workers</h1><button class="btn primary" id="add">+ Add worker</button></div>
+    <div class="page-head"><h1>Workers</h1><div class="btn-row">
+      ${App.user.role === 'site_manager' ? '<button class="btn" id="add-department">+ Department</button>' : ''}
+      <button class="btn primary" id="add">+ Add worker</button></div></div>
     <div class="filters">
       ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(true), EF.site)}</label>` : ''}
       <label class="fld"><span>Department</span>${select('dept', deptOpts(EF.site, 'All departments'), EF.dept)}</label>
@@ -134,6 +136,31 @@ App.pages.employees = async (view, params) => {
   let timer;
   $('[name=q]', view).addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { EF.q = e.target.value; safeLoad(); }, 250); });
   list.addEventListener('click', (e) => { const c = e.target.closest('[data-id]'); if (c) openEmployee(c.dataset.id, safeLoad).catch((ex) => toast(ex.message, 'err')); });
+  const addDepartment = $('#add-department', view);
+  if (addDepartment) addDepartment.onclick = () => {
+    const selectedSite = App.sites.find((s) => String(s.id) === String(EF.site)) || App.sites[0];
+    if (!selectedSite) return toast('No assigned site is available for this account.', 'err');
+    formModal('Add department', `${fld('Site', select('site_id', siteOpts(), selectedSite.id))}
+      ${fld('Department name', input('name', { required: true, attrs: 'maxlength="60"' }))}`, 'Add department',
+      async (v) => {
+        await api('/departments', { method: 'POST', body: { site_id: Number(v.site_id), name: v.name } });
+        toast('Department added', 'ok');
+        try {
+          await loadRefs();
+          EF.site = String(v.site_id);
+          EF.dept = '';
+          const siteFilter = $('[name=site]', view);
+          if (siteFilter) siteFilter.value = EF.site;
+          const departmentFilter = $('[name=dept]', view);
+          departmentFilter.innerHTML = deptOpts(EF.site, 'All departments')
+            .map(([value, label]) => `<option value="${esc(value)}" ${String(value) === EF.dept ? 'selected' : ''}>${esc(label)}</option>`)
+            .join('');
+          await safeLoad();
+        } catch (ex) {
+          toast(`Department was added, but the page could not refresh: ${ex.message}`, 'err');
+        }
+      });
+  };
   $('#add', view).onclick = () => {
     if (!App.deps.length) return toast('Add a department first (Admin page)', 'err');
     formModal('Add worker', employeeForm(null), 'Add worker', async (v) => {

@@ -110,10 +110,12 @@ copied to Neon automatically; arrange a separate, verified data migration if it 
   inventory report (opening, received, issued, returned, closing, value used) with PDF/Excel/CSV.
 * **Dashboard**: per site: workers, today's attendance, wages payable this month to date, low-stock items.
 * **Roles**: Site Managers only ever see and change their own site(s) (enforced on the server, not just
-  hidden). Admins also manage sites, departments, users, settings and read the audit log.
+  hidden), and can add departments at those sites. Admins manage sites, rename or delete departments, users,
+  settings and read the audit log.
 * **Audit log** (Admin > Audit log): who changed attendance, wages, transfers, stock, sites and users, and when.
-* **Adding a site or department** is a form in Admin; no code changes. **Deleting** a site or department (Admin >
-  Edit) works only if nothing has ever used it; otherwise the system says why. Mark a finished site
+* **Adding a site** is a form in Admin; Site Managers can add a department from Workers. Admins can also add,
+  rename and delete departments. **Deleting** a site or department (Admin > Edit) works only if nothing has ever
+  used it; otherwise the system says why. Mark a finished site
   **Completed** to keep its history. Workers are removed (not erased) from the Workers page so their pay
   history stays intact; **Restore** brings them back.
 

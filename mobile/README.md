@@ -8,6 +8,7 @@ Offline behavior:
 - Previously loaded API data is available from the device cache. Pages or filters not previously loaded may need an internet connection.
 - Attendance sheets, expenses, and material changes can be recorded offline. They are marked as pending and sync when a connection returns.
 - Payroll/payment changes and account administration still require internet.
+- Adding a department requires internet. Site Managers can add departments only to their assigned sites from the Workers page.
 - The offline sign-in cache expires after seven days. Resolve failed sync items from the in-app Offline changes panel; the server can reject entries that conflict with payments or current stock.
 - New website UI changes require rebuilding the APK. Server-side data and normal online changes continue to use the hosted service.
 

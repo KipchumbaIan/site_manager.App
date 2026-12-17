@@ -43,6 +43,21 @@ def test_manager_sees_only_own_site(client, admin, mgr1):
     assert client.get("/api/users", headers=mgr1).status_code == 403
 
 
+def test_manager_can_add_department_only_to_assigned_site(client, admin, mgr1):
+    assigned_site = site_by_name(client, mgr1, "Riverside Apartments")
+    other_site = site_by_name(client, admin, "Kitengela Warehouse")
+    created = client.post("/api/departments", headers=mgr1, json={
+        "site_id": assigned_site["id"], "name": "Manager-added team",
+    })
+    assert created.status_code == 201
+    department_id = created.json()["id"]
+    assert client.post("/api/departments", headers=mgr1, json={
+        "site_id": other_site["id"], "name": "Unauthorized team",
+    }).status_code == 403
+    assert client.patch(f"/api/departments/{department_id}", headers=mgr1, json={"name": "Renamed team"}).status_code == 403
+    assert client.delete(f"/api/departments/{department_id}", headers=mgr1).status_code == 403
+
+
 def test_manager_cannot_open_other_site_employee(client, admin, mgr1):
     e = emp_by_name(client, admin, "David Kiprop")  # Kitengela
     assert client.get(f"/api/employees/{e['id']}", headers=mgr1).status_code == 404
