@@ -11,6 +11,7 @@ Offline behavior:
 - Adding a department requires internet. Site Managers can add departments only to their assigned sites from the Workers page.
 - The offline sign-in cache expires after seven days. Resolve failed sync items from the in-app Offline changes panel; the server can reject entries that conflict with payments or current stock.
 - New website UI changes require rebuilding the APK. Server-side data and normal online changes continue to use the hosted service.
+- PDF, Excel, and CSV exports open Android's share sheet so you can save them to a destination app or share them.
 
 The Android application ID is `com.kipchumbaian.sitemanager`. Confirm the final ID before publishing to Google Play because changing it later creates a separate app.
 

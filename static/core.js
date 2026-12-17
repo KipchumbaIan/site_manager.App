@@ -88,9 +88,15 @@ async function download(path) {
   const res = await api(path, { raw: true });
   const blob = await res.blob();
   const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+  const filename = m ? m[1] : 'download';
+  if (window.SITE_MANAGER_NATIVE) {
+    if (!window.NativeFileDownloads) throw new Error('File sharing is unavailable. Please update the app and try again.');
+    await window.NativeFileDownloads.save(blob, filename);
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = m ? m[1] : 'download';
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
