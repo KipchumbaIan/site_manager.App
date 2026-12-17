@@ -34,6 +34,8 @@ async def security_headers(request: Request, call_next):
         "object-src 'none'; frame-ancestors 'none'; base-uri 'self'")
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
 

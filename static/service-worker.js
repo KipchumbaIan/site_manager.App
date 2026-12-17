@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'site-manager-shell-v1';
+const CACHE_NAME = 'site-manager-shell-v2';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',

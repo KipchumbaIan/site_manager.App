@@ -18,3 +18,11 @@ def test_service_worker_has_root_scope(client):
     assert response.status_code == 200
     assert response.headers["service-worker-allowed"] == "/"
     assert "url.pathname.startsWith('/api/')" in response.text
+
+
+def test_static_app_files_are_revalidated(client):
+    for path in ("/static/ops.js", "/static/manifest.webmanifest"):
+        response = client.get(path)
+
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache, must-revalidate"
