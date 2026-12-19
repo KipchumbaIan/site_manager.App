@@ -260,16 +260,20 @@ def inventory_report_endpoint(start: str, end: str, site_id: Optional[int] = Non
              r["closing"], r["reorder_level"], "YES" if r["low_stock"] else "",
              "" if r["value_used"] is None else r["value_used"]] for r in data]
     name = f"inventory_{start}_{end}"
+    company_name, logo_bytes = X.company_branding(db) if format in ("xlsx", "pdf") else ("", None)
     if format == "csv":
         content, media, ext = X.make_csv(head, rows), X.CSV_TYPE, "csv"
     elif format == "xlsx":
-        content, media, ext = X.make_xlsx([("Inventory", head, rows, {10}, None)]), X.XLSX_TYPE, "xlsx"
+        content, media, ext = X.make_xlsx([("Inventory", head, rows, {10}, None)],
+                                          company_name, logo_bytes), X.XLSX_TYPE, "xlsx"
     else:
         def f(v):
             return f"{v:,.2f}" if isinstance(v, float) and not float(v).is_integer() else (f"{int(v):,}" if isinstance(v, float) else str(v))
         site_names = ", ".join(sorted({r["site_name"] for r in data})) or "No sites"
         content = X.make_pdf("Inventory Report", [site_names, f"{start} to {end}"],
-                             [X.make_table(head, [[f(c) for c in r] for r in rows], right_cols={3, 4, 5, 6, 7, 8, 10})])
+                             [X.make_table(head, [[f(c) for c in r] for r in rows],
+                                           right_cols={3, 4, 5, 6, 7, 8, 10})],
+                             company_name=company_name, logo_bytes=logo_bytes)
         media, ext = X.PDF_TYPE, "pdf"
     return Response(content, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{re.sub(r"[^A-Za-z0-9._-]", "_", name)}.{ext}"',

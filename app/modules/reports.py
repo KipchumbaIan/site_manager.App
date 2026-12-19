@@ -1,18 +1,17 @@
 """Reports (payroll and attendance), pay sheets and payslips, with JSON / CSV / Excel / PDF output."""
-import base64
 import calendar
 import io
 import re
 from datetime import timedelta
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.lib.utils import ImageReader
-from reportlab.platypus import (Image as PDFImage, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
+                                TableStyle)
 
 from .. import exports as X
 from ..db import get_db, in_clause
@@ -212,6 +211,7 @@ def payroll_report(start: Optional[str] = None, end: Optional[str] = None, perio
     s["grand_total"]["total_site_cost"] = num(D(s["grand_total"]["total_pay"]) + D(s["expenses"]["total"]))
     if format == "json":
         return _clean(s)
+    company_name, logo_bytes = X.company_branding(db) if format in ("xlsx", "pdf") else ("", None)
     base = f"payroll_{start}_{end}"
     g = s["grand_total"]
     if format == "csv":
@@ -232,7 +232,7 @@ def payroll_report(start: Optional[str] = None, end: Optional[str] = None, perio
                   ("Sites", SITE_HEAD, site_rows(s), set(range(6, 15)), None),
                   ("Expenses", ["Date", "Site", "Category", "Description", "Amount (KES)", "Status", "Paid on"],
                    expense_rows(s["expenses"]), {4}, ["TOTAL", "", "", "", s["expenses"]["total"], "", ""])]
-        return file_response(X.make_xlsx(sheets), X.XLSX_TYPE, base + ".xlsx")
+        return file_response(X.make_xlsx(sheets, company_name, logo_bytes), X.XLSX_TYPE, base + ".xlsx")
 
     # PDF
     W = X.page_width()
@@ -276,7 +276,8 @@ def payroll_report(start: Optional[str] = None, end: Optional[str] = None, perio
                  X.make_table(["Date", "Site", "Category", "Description", "Amount (KES)", "Status"],
                               expense_detail_rows, right_cols={4},
                               total=["", "", "", "TOTAL", X.kes(s["expenses"]["total"]), ""])]
-    pdf = X.make_pdf("Payroll Report", [scope_label(db, sites, department_id), pretty_range(start, end)], sections)
+    pdf = X.make_pdf("Payroll Report", [scope_label(db, sites, department_id), pretty_range(start, end)], sections,
+                     company_name=company_name, logo_bytes=logo_bytes)
     return file_response(pdf, X.PDF_TYPE, base + ".pdf")
 
 
@@ -296,6 +297,7 @@ def attendance_report(start: Optional[str] = None, end: Optional[str] = None, pe
     s = summarize(db, sites, start, end, department_id)
     if format == "json":
         return _clean(s)
+    company_name, logo_bytes = X.company_branding(db) if format in ("xlsx", "pdf") else ("", None)
 
     def row(e):
         return [e["full_name"], e["national_id"], e["sites"], e["departments"], e["days_recorded"], e["present"],
@@ -310,13 +312,15 @@ def attendance_report(start: Optional[str] = None, end: Optional[str] = None, pe
         return file_response(X.make_csv(ATT_HEAD, rows), X.CSV_TYPE, base + ".csv")
     if format == "xlsx":
         return file_response(X.make_xlsx([("Per employee", ATT_HEAD, rows, set(), None),
-                                          ("Per site", shead, srows, set(), None)]), X.XLSX_TYPE, base + ".xlsx")
+                                          ("Per site", shead, srows, set(), None)],
+                                         company_name, logo_bytes), X.XLSX_TYPE, base + ".xlsx")
     sections = [Paragraph("Attendance rate per site", X.H2),
                 X.make_table(shead, _fmt_rows(srows), right_cols=set(range(1, 7))),
                 Paragraph("Attendance rate per employee", X.H2),
                 X.make_table(ATT_HEAD, _fmt_rows(rows), right_cols=set(range(4, 10)))]
     pdf = X.make_pdf("Attendance Summary", [scope_label(db, sites, department_id), pretty_range(start, end),
-                                            "Attendance % = days worked / days recorded (a half-day counts as 0.5)"], sections)
+                                            "Attendance % = days worked / days recorded (a half-day counts as 0.5)"], sections,
+                     company_name=company_name, logo_bytes=logo_bytes)
     return file_response(pdf, X.PDF_TYPE, base + ".pdf")
 
 
@@ -351,16 +355,8 @@ def paysheet(start: Optional[str] = None, end: Optional[str] = None, period: Opt
         right_cols={0, 5},
         total=["", "", "", "", "TOTAL EXPENSES", _fmt(expenses_due), ""],
     )
-    company_name = db.execute("SELECT value FROM settings WHERE key = 'company_name'").fetchone()
-    company_name = company_name["value"] if company_name else ""
-    logo_row = db.execute("SELECT value FROM settings WHERE key = 'company_logo_data'").fetchone()
+    company_name, logo_bytes = X.company_branding(db)
     sections = []
-    if logo_row:
-        image_bytes = base64.b64decode(logo_row["value"].split(",", 1)[1])
-        image = ImageReader(io.BytesIO(image_bytes))
-        image_width, image_height = image.getSize()
-        scale = min(42 * mm / image_width, 20 * mm / image_height)
-        sections.append(PDFImage(io.BytesIO(image_bytes), width=image_width * scale, height=image_height * scale))
     sections.append(table)
     sections.append(Paragraph("Unpaid site expenses", X.H2))
     if department_id:
@@ -380,17 +376,25 @@ def paysheet(start: Optional[str] = None, end: Optional[str] = None, period: Opt
                      total_font_size=14),
         Spacer(1, 10), KeepTogether([sign]),
     ]
-    report_title = f"{company_name} - Pay Sheet" if company_name else "Pay Sheet"
-    pdf = X.make_pdf(report_title, [scope_label(db, sites, department_id), pretty_range(start, end)],
-                     sections, footer_title="Pay Sheet")
+    pdf = X.make_pdf("Pay Sheet", [scope_label(db, sites, department_id), pretty_range(start, end)],
+                     sections, footer_title="Pay Sheet", company_name=company_name, logo_bytes=logo_bytes)
     return file_response(pdf, X.PDF_TYPE, f"paysheet_{start}_{end}.pdf")
 
 
 # ---------- payslips ----------
-def _payslip_story(db, emp, rows, start, end, W):
+def _payslip_story(db, emp, rows, start, end, W, company_name="", logo_bytes=None):
     """Flowables for one employee's payslip."""
-    story = [Paragraph("PAYSLIP", X.H1),
-             Paragraph(f"Period: {pretty_range(start, end)}", X.SMALL), Spacer(1, 6)]
+    story = []
+    logo = X._pdf_logo(logo_bytes)
+    if logo:
+        story.extend([logo, Spacer(1, 4)])
+    if company_name:
+        story.append(Paragraph(escape(company_name), X.SMALL))
+    story.extend([
+        Paragraph("PAYSLIP", X.H1),
+        Paragraph(f"Period: {pretty_range(start, end)}", X.SMALL),
+        Spacer(1, 6),
+    ])
     info = Table([["Employee", emp["full_name"], "National ID", emp["national_id"]],
                   ["Job role", emp["job_role"], "Phone", emp["phone"]],
                   ["Site", emp["site_name"], "Department", emp["department_name"]]],
@@ -457,11 +461,13 @@ def payslips(start: Optional[str] = None, end: Optional[str] = None, period: Opt
         rows_by = {}
         for r in s["rows"]:
             rows_by.setdefault(r["employee_id"], []).append(r)
+    company_name, logo_bytes = X.company_branding(db)
     story = []
     for i, emp in enumerate(emps):
         if i:
             story.append(PageBreak())
-        story += _payslip_story(db, emp, rows_by.get(emp["id"], []), start, end, W)
+        story += _payslip_story(db, emp, rows_by.get(emp["id"], []), start, end, W,
+                                 company_name, logo_bytes)
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm,
                             bottomMargin=15 * mm, title="Payslip")

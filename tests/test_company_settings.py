@@ -1,8 +1,11 @@
 import base64
+import io
 import struct
 import zlib
 
-from test_core import TODAY, site_by_name
+from openpyxl import load_workbook
+
+from test_core import TODAY, emp_by_name, mark, site_by_name
 
 
 def _png_data_uri():
@@ -58,3 +61,35 @@ def test_uploaded_logo_is_rendered_on_pay_sheet(client, admin):
     pdf = client.get(f"/api/reports/paysheet?start={TODAY}&end={TODAY}&site_id={site['id']}", headers=admin)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     assert b"/XObject" in pdf.content
+
+
+def test_uploaded_logo_is_in_pdf_and_excel_exports(client, admin):
+    logo = _png_data_uri()
+    assert client.put("/api/settings/company", headers=admin, json={
+        "company_name": "Northshore Construction", "logo_data": logo,
+    }).status_code == 200
+    employee = emp_by_name(client, admin, "John Kamau")
+    site_id = employee["site_id"]
+    mark(client, admin, site_id, TODAY, [{"employee_id": employee["id"], "status": "present"}])
+    period = f"start={TODAY}&end={TODAY}&site_id={site_id}"
+
+    pdf_urls = [
+        f"/api/reports/payroll?{period}&format=pdf",
+        f"/api/reports/attendance?{period}&format=pdf",
+        f"/api/reports/paysheet?{period}",
+        f"/api/reports/payslip?start={TODAY}&end={TODAY}&employee_id={employee['id']}",
+        f"/api/materials/report/summary?{period}&format=pdf",
+    ]
+    for url in pdf_urls:
+        pdf = client.get(url, headers=admin)
+        assert pdf.status_code == 200 and b"/XObject" in pdf.content, url
+
+    xlsx_urls = [
+        f"/api/reports/payroll?{period}&format=xlsx",
+        f"/api/reports/attendance?{period}&format=xlsx",
+        f"/api/materials/report/summary?{period}&format=xlsx",
+    ]
+    for url in xlsx_urls:
+        response = client.get(url, headers=admin)
+        workbook = load_workbook(io.BytesIO(response.content))
+        assert all(sheet._images for sheet in workbook.worksheets), url
