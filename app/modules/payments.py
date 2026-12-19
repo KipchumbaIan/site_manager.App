@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
 from ..db import get_db, in_clause
-from ..security import admin_only, current_user, scope_sites
+from ..security import admin_only, check_sites_active, current_user, scope_sites
 from ..utils import D, date_range, iso_now, num, q2, today
 from .payroll import attendance_rows, priced_rows
 
@@ -45,7 +45,7 @@ def pay_wages(body: PayIn, user=Depends(current_user), db=Depends(get_db)):
     start, end = date_range(body.start.isoformat(), body.end.isoformat())
     if body.include_expenses and (body.employee_ids or body.department_id):
         raise HTTPException(422, "Expenses can only be included when paying all workers across all departments")
-    sites = scope_sites(user, body.site_id)
+    sites = check_sites_active(db, user, scope_sites(user, body.site_id))
     if db.is_postgres:
         lock_sql = (
             f"SELECT id FROM attendance WHERE site_id IN {in_clause(sites)} "

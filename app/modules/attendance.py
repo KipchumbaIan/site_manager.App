@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
 from ..db import get_db
-from ..security import check_site, current_user
+from ..security import check_site, check_site_active, current_user
 from ..utils import (day_pay, get_overtime_multiplier, iso_now, load_wage_histories, num, parse_date,
                      today, wage_on)
 
@@ -77,7 +77,7 @@ def get_sheet(site_id: int, date: str, user=Depends(current_user), db=Depends(ge
 @router.put("/sheet")
 def save_sheet(body: SheetIn, user=Depends(current_user), db=Depends(get_db)):
     """Save (create or edit) marks for a site and day. Safe to call repeatedly: no duplicates are possible."""
-    check_site(user, body.site_id)
+    check_site_active(db, user, body.site_id)
     _validate_date(body.date)
     iso = body.date.isoformat()
     seen = set()

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS sites (
     name       TEXT NOT NULL UNIQUE,
     location   TEXT NOT NULL,
     status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
+    is_active  BOOLEAN NOT NULL DEFAULT TRUE,
     start_date TEXT NOT NULL,
     created_at TEXT NOT NULL
 );

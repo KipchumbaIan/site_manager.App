@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from .. import audit
 from ..db import IntegrityError, get_db, in_clause
-from ..security import admin_only, check_site, current_user, scope_sites
+from ..security import admin_only, check_site, check_site_active, current_user, scope_sites
 from ..utils import iso_now
 
 router = APIRouter(prefix="/api", tags=["sites"])
@@ -18,6 +18,7 @@ class SiteIn(BaseModel):
     location: str = Field(min_length=2, max_length=150)
     start_date: date
     status: Literal["active", "completed"] = "active"
+    is_active: bool = True
 
 
 class SiteUpdate(BaseModel):
@@ -25,6 +26,7 @@ class SiteUpdate(BaseModel):
     location: Optional[str] = Field(None, min_length=2, max_length=150)
     start_date: Optional[date] = None
     status: Optional[Literal["active", "completed"]] = None
+    is_active: Optional[bool] = None
 
 
 class DepartmentIn(BaseModel):
@@ -47,8 +49,10 @@ def list_sites(user=Depends(current_user), db=Depends(get_db)):
 def create_site(body: SiteIn, user=Depends(admin_only), db=Depends(get_db)):
     try:
         cur = db.execute(
-            "INSERT INTO sites (name, location, status, start_date, created_at) VALUES (?,?,?,?,?)",
-            (body.name.strip(), body.location.strip(), body.status, body.start_date.isoformat(), iso_now()),
+            "INSERT INTO sites (name, location, status, is_active, start_date, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (body.name.strip(), body.location.strip(), body.status, body.is_active,
+             body.start_date.isoformat(), iso_now()),
         )
     except IntegrityError:
         raise HTTPException(409, "A site with that name already exists")
@@ -85,7 +89,7 @@ def list_departments(site_id: Optional[int] = None, user=Depends(current_user), 
 
 @router.post("/departments", status_code=201)
 def create_department(body: DepartmentIn, user=Depends(current_user), db=Depends(get_db)):
-    check_site(user, body.site_id)
+    check_site_active(db, user, body.site_id)
     try:
         cur = db.execute("INSERT INTO departments (site_id, name, created_at) VALUES (?,?,?)",
                          (body.site_id, body.name.strip(), iso_now()))
@@ -101,6 +105,7 @@ def rename_department(department_id: int, body: DepartmentUpdate, user=Depends(a
     row = db.execute("SELECT * FROM departments WHERE id = ?", (department_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Department not found")
+    check_site_active(db, user, row["site_id"])
     try:
         db.execute("UPDATE departments SET name = ? WHERE id = ?", (body.name.strip(), department_id))
     except IntegrityError:
@@ -152,7 +157,7 @@ def delete_department(department_id: int, user=Depends(admin_only), db=Depends(g
     d = db.execute("SELECT * FROM departments WHERE id = ?", (department_id,)).fetchone()
     if not d:
         raise HTTPException(404, "Department not found")
-    check_site(user, d["site_id"])
+    check_site_active(db, user, d["site_id"])
     blockers = [(_n(db, "SELECT COUNT(*) FROM employees WHERE department_id = ?", department_id), "worker"),
                 (_n(db, "SELECT COUNT(*) FROM attendance WHERE department_id = ?", department_id), "attendance record"),
                 (_n(db, "SELECT COUNT(*) FROM material_transactions WHERE department_id = ?", department_id), "stock movement"),

@@ -8,7 +8,7 @@ import time
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .db import get_db
+from .db import get_db, in_clause
 from .utils import iso_now
 
 SESSION_SECONDS = int(os.environ.get("SESSION_DAYS", "7")) * 86400
@@ -84,6 +84,31 @@ def check_site(user: dict, site_id: int) -> int:
             raise HTTPException(404, "Site not found")
         raise HTTPException(403, "You do not have access to this site")
     return site_id
+
+
+def check_site_active(db, user: dict, site_id: int) -> int:
+    """Raise unless the user may write new records for this active site."""
+    check_site(user, site_id)
+    row = db.execute("SELECT name, is_active FROM sites WHERE id = ?", (site_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Site not found")
+    if not row["is_active"]:
+        raise HTTPException(409, f"{row['name']} is deactivated. Activate the site before adding or editing records.")
+    return site_id
+
+
+def check_sites_active(db, user: dict, site_ids) -> list:
+    ids = list(site_ids)
+    for site_id in ids:
+        check_site(user, site_id)
+    inactive = db.execute(
+        f"SELECT name FROM sites WHERE id IN {in_clause(ids)} AND is_active = ?",
+        [*ids, False],
+    ).fetchall()
+    if inactive:
+        names = ", ".join(row["name"] for row in inactive)
+        raise HTTPException(409, f"{names} is deactivated. Activate the site before adding or editing records.")
+    return ids
 
 
 def scope_sites(user: dict, site_id=None) -> list:

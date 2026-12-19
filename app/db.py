@@ -131,6 +131,7 @@ def init_db() -> None:
 def _migrate(conn) -> None:
     """Bring a database created by an older version up to date."""
     if POSTGRES:
+        conn.execute("ALTER TABLE sites ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE")
         conn.execute(
             "ALTER TABLE attendance ADD COLUMN IF NOT EXISTS "
             "payment_id INTEGER REFERENCES wage_payments(id)"
@@ -162,6 +163,9 @@ def _migrate(conn) -> None:
                 "ALTER TABLE site_expenses ALTER COLUMN payment_method SET DEFAULT 'cash'"
             )
     else:
+        site_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sites)")}
+        if "is_active" not in site_cols:
+            conn.execute("ALTER TABLE sites ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(attendance)")}
         if "payment_id" not in cols:
             conn.execute("ALTER TABLE attendance ADD COLUMN payment_id INTEGER REFERENCES wage_payments(id)")

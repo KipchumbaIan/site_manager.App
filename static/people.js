@@ -22,7 +22,7 @@ App.pages.dashboard = async (view) => {
     </div>
     <div class="cards two dashboard-sites">${d.sites.map((s) => `
       <article class="card dashboard-site">
-        <header><h3>${esc(s.name)}</h3><span class="chip ${s.status === 'active' ? 'ok' : ''}">${s.status === 'active' ? 'Active' : 'Completed'}</span></header>
+        <header><h3>${esc(s.name)}</h3><span class="chip ${!isSiteActive(s) ? 'bad' : s.status === 'active' ? 'ok' : ''}">${!isSiteActive(s) ? 'Deactivated' : s.status === 'active' ? 'Active' : 'Completed'}</span></header>
         <p class="muted" style="margin:0 0 .7rem">${esc(s.location)}</p>
         <div class="row" style="margin-bottom:.7rem"><div class="grow"><b>${s.employees}</b><br><small>workers</small></div>
           <div class="grow"><b>${kes(s.wages_payable)}</b><br><small>wages unpaid this period</small></div></div>
@@ -32,7 +32,7 @@ App.pages.dashboard = async (view) => {
         <p style="margin:.8rem 0 .3rem">${s.low_stock.length
           ? `<span class="chip bad">Low stock</span> ${s.low_stock.map((m) => `${esc(m.name)} (${num(m.quantity_in_stock)} ${esc(m.unit)})`).join(', ')}`
           : '<span class="chip ok">Stock OK</span>'}</p>
-        <div class="btn-row" style="margin-top:.7rem"><a class="btn primary small" href="#/attendance?site=${s.id}">Take attendance</a>
+        <div class="btn-row" style="margin-top:.7rem">${isSiteActive(s) ? `<a class="btn primary small" href="#/attendance?site=${s.id}">Take attendance</a>` : ''}
           <a class="btn small" href="#/materials?site=${s.id}">Materials</a></div>
       </article>`).join('') || '<p class="empty">No sites yet.</p>'}</div>`;
 };
@@ -42,13 +42,14 @@ const EF = { site: '', dept: '', q: '', removed: false };
 
 function employeeForm(e) {
   const editing = !!e;
-  const siteId = e ? e.site_id : App.sites.find((s) => s.status === 'active')?.id || App.sites[0]?.id;
+  const activeSites = App.sites.filter(isSiteActive);
+  const siteId = e ? e.site_id : (activeSites.find((s) => s.status === 'active') || activeSites[0])?.id;
   return `
     ${fld('Full name', input('full_name', { value: e?.full_name, required: true, attrs: 'maxlength="120" autocomplete="off"' }))}
     <div class="grid2">${fld('National ID', input('national_id', { value: e?.national_id, required: true, attrs: 'maxlength="12" inputmode="text" autocomplete="off"' }))}
     ${fld('Phone', input('phone', { type: 'tel', value: e?.phone, required: true, attrs: 'placeholder="0712 345 678"' }))}</div>
     ${fld('Job role', input('job_role', { value: e?.job_role, required: true, attrs: 'placeholder="Mason, Electrician…"' }))}
-    ${editing ? '' : `<div class="grid2">${fld('Site', select('site_id', siteOpts(), siteId))}
+    ${editing ? '' : `<div class="grid2">${fld('Site', select('site_id', siteOpts(false, true), siteId))}
       ${fld('Department', select('department_id', deptOpts(siteId), ''))}</div>`}
     <div class="grid2">${fld('Daily wage (KES)', input('daily_wage', { type: 'number', value: e?.daily_wage, required: true, attrs: 'min="1" step="0.01" inputmode="decimal"' }),
       editing ? 'A new wage applies from today. Past pay does not change.' : '')}
@@ -64,12 +65,15 @@ function employeeValues(v, editing) {
 async function openEmployee(id, reload) {
   const e = await api('/employees/' + id);
   const removed = e.status === 'removed';
+  const siteActive = isSiteActive(App.sites.find((s) => s.id === e.site_id));
   const m = modal(e.full_name, `
     <p>${removed ? '<span class="chip bad">Removed ' + esc(e.removed_on || '') + '</span>' : '<span class="chip ok">Active</span>'}</p>
     <dl class="kv"><dt>Job role</dt><dd>${esc(e.job_role)}</dd><dt>Site</dt><dd>${esc(e.site_name)}</dd><dt>Department</dt><dd>${esc(e.department_name)}</dd>
       <dt>National ID</dt><dd>${esc(e.national_id)}</dd><dt>Phone</dt><dd><a href="tel:${esc(e.phone)}">${esc(e.phone)}</a></dd>
       <dt>Daily wage</dt><dd>${kes(e.daily_wage)}</dd><dt>Joined</dt><dd>${fmtShort(e.date_joined)}</dd></dl>
-    <div class="btn-row">${removed
+    <div class="btn-row">${!siteActive
+      ? '<span class="chip bad">Site deactivated · read-only</span>'
+      : removed
       ? '<button class="btn primary" data-act="restore">Restore worker</button>'
       : '<button class="btn primary" data-act="edit">Edit</button><button class="btn" data-act="transfer">Transfer</button><button class="btn danger" data-act="remove">Remove</button>'}</div>
     <h3 style="margin-top:1.2rem">Wage history</h3>
@@ -88,7 +92,7 @@ async function openEmployee(id, reload) {
       });
     } else if (act === 'transfer') {
       m.close();
-      formModal('Transfer ' + e.full_name, `${fld('To site', select('site_id', siteOpts(), e.site_id))}
+      formModal('Transfer ' + e.full_name, `${fld('To site', select('site_id', siteOpts(false, true), e.site_id))}
         ${fld('To department', select('department_id', deptOpts(e.site_id), e.department_id))}
         ${fld('Notes (optional)', input('notes', { attrs: 'maxlength="300"' }))}`, 'Transfer', async (v) => {
         await api(`/employees/${id}/transfer`, { method: 'POST', body: { site_id: Number(v.site_id), department_id: Number(v.department_id), notes: v.notes || null } });
@@ -109,8 +113,8 @@ App.pages.employees = async (view, params) => {
   if (params.site) EF.site = params.site;
   view.innerHTML = `
     <div class="page-head"><h1>Workers</h1><div class="btn-row">
-      ${App.user.role === 'site_manager' ? '<button class="btn" id="add-department">+ Department</button>' : ''}
-      <button class="btn primary" id="add">+ Add worker</button></div></div>
+      ${App.user.role === 'site_manager' && App.sites.some(isSiteActive) ? '<button class="btn" id="add-department">+ Department</button>' : ''}
+      ${App.sites.some(isSiteActive) ? '<button class="btn primary" id="add">+ Add worker</button>' : ''}</div></div>
     <div class="filters">
       ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(true), EF.site)}</label>` : ''}
       <label class="fld"><span>Department</span>${select('dept', deptOpts(EF.site, 'All departments'), EF.dept)}</label>
@@ -141,9 +145,10 @@ App.pages.employees = async (view, params) => {
   list.addEventListener('click', (e) => { const c = e.target.closest('[data-id]'); if (c) openEmployee(c.dataset.id, safeLoad).catch((ex) => toast(ex.message, 'err')); });
   const addDepartment = $('#add-department', view);
   if (addDepartment) addDepartment.onclick = () => {
-    const selectedSite = App.sites.find((s) => String(s.id) === String(EF.site)) || App.sites[0];
+    const activeSites = App.sites.filter(isSiteActive);
+    const selectedSite = activeSites.find((s) => String(s.id) === String(EF.site)) || activeSites[0];
     if (!selectedSite) return toast('No assigned site is available for this account.', 'err');
-    formModal('Add department', `${fld('Site', select('site_id', siteOpts(), selectedSite.id))}
+    formModal('Add department', `${fld('Site', select('site_id', siteOpts(false, true), selectedSite.id))}
       ${fld('Department name', input('name', { required: true, attrs: 'maxlength="60"' }))}`, 'Add department',
       async (v) => {
         await api('/departments', { method: 'POST', body: { site_id: Number(v.site_id), name: v.name } });
@@ -164,13 +169,13 @@ App.pages.employees = async (view, params) => {
         }
       });
   };
-  $('#add', view).onclick = () => {
+  $('#add', view)?.addEventListener('click', () => {
     if (!App.deps.length) return toast('Add a department first (Admin page)', 'err');
     formModal('Add worker', employeeForm(null), 'Add worker', async (v) => {
       await api('/employees', { method: 'POST', body: employeeValues(v, false) });
       toast('Worker added', 'ok'); safeLoad();
     });
-  };
+  });
   await load();
 };
 
@@ -184,19 +189,30 @@ const rowPay = (r) => {
 
 App.pages.attendance = async (view, params) => {
   if (params.site) AT.site = params.site;
-  if (!AT.site || !App.sites.some((s) => String(s.id) === String(AT.site))) AT.site = String((App.sites.find((s) => s.status === 'active') || App.sites[0] || {}).id || '');
+  if (!AT.site || !App.sites.some((s) => String(s.id) === String(AT.site))) {
+    AT.site = String((App.sites.find((s) => isSiteActive(s) && s.status === 'active') ||
+      App.sites.find(isSiteActive) || App.sites[0] || {}).id || '');
+  }
   if (!AT.date) AT.date = App.today;
   if (!AT.site) { view.innerHTML = '<p class="empty">No sites available yet.</p>'; return; }
+  const siteActive = () => isSiteActive(App.sites.find((s) => String(s.id) === String(AT.site)));
 
   view.innerHTML = `
     <div class="page-head"><h1>Attendance</h1></div>
+    <p id="site-status" class="alertbox" role="status" ${siteActive() ? 'hidden' : ''}>This site is deactivated. Historical attendance is view-only.</p>
     ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(), AT.site)}</label>` : `<p class="muted">${esc(App.sites[0].name)}</p>`}
     <div class="datebar"><button class="btn" id="prev" aria-label="Previous day">&#9664;</button>
       <input type="date" id="date" value="${AT.date}" max="${App.today}" aria-label="Date"><button class="btn" id="next" aria-label="Next day">&#9654;</button></div>
     <div id="summary"></div><div id="sheet">${loading()}</div>
-    <div class="actionbar"><button class="btn" id="allp">Mark all present</button><button class="btn primary" id="save">Save attendance</button></div>`;
+    <div class="actionbar"><button class="btn" id="allp" ${siteActive() ? '' : 'disabled'}>Mark all present</button><button class="btn primary" id="save" ${siteActive() ? '' : 'disabled'}>Save attendance</button></div>`;
 
   const sheet = $('#sheet', view), summary = $('#summary', view);
+  const updateSiteStatus = () => {
+    const active = siteActive();
+    $('#site-status', view).hidden = active;
+    $('#allp', view).disabled = !active;
+    $('#save', view).disabled = !active;
+  };
   const changed = (r) => r.status !== r.orig.status || (Number(r.ot) || 0) !== r.orig.ot || (r.notes || '') !== r.orig.notes;
   const isDirty = () => AT.rows.some(changed);
   const sync = () => { App.dirty = isDirty() ? 'attendance' : null; };
@@ -223,9 +239,9 @@ App.pages.attendance = async (view, params) => {
     sheet.innerHTML = AT.rows.map((r, i) => `<div class="att" data-i="${i}">
       <div class="who"><b>${esc(r.full_name)}</b>${r.employee_removed ? ' <span class="chip bad">Removed</span>' : ''}${r.paid ? ' <span class="chip ok">Paid</span>' : ''}${r._offlinePending ? ' <span class="chip warn">Pending sync</span>' : ''}<small>${esc(r.job_role)} · ${esc(r.department_name)}</small></div>
       <div class="seg" role="group" aria-label="Attendance for ${esc(r.full_name)}">
-        <button data-st="present" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Present</button><button data-st="half_day" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Half-day</button><button data-st="absent" aria-pressed="false" ${r.paid ? 'disabled' : ''}>Absent</button></div>
-      <div class="extra"><input data-ot type="number" min="0" max="16" step="0.25" inputmode="decimal" placeholder="OT hrs" aria-label="Overtime hours" value="${r.ot || ''}" ${r.paid ? 'disabled' : ''}>
-        <input data-note maxlength="300" placeholder="Note (optional)" aria-label="Note" value="${esc(r.notes)}" ${r.paid ? 'disabled' : ''}><span class="pay num"></span></div></div>`).join('');
+        <button data-st="present" aria-pressed="false" ${r.paid || !siteActive() ? 'disabled' : ''}>Present</button><button data-st="half_day" aria-pressed="false" ${r.paid || !siteActive() ? 'disabled' : ''}>Half-day</button><button data-st="absent" aria-pressed="false" ${r.paid || !siteActive() ? 'disabled' : ''}>Absent</button></div>
+      <div class="extra"><input data-ot type="number" min="0" max="16" step="0.25" inputmode="decimal" placeholder="OT hrs" aria-label="Overtime hours" value="${r.ot || ''}" ${r.paid || !siteActive() ? 'disabled' : ''}>
+        <input data-note maxlength="300" placeholder="Note (optional)" aria-label="Note" value="${esc(r.notes)}" ${r.paid || !siteActive() ? 'disabled' : ''}><span class="pay num"></span></div></div>`).join('');
     $$('.att', sheet).forEach((el) => paintRow(el, AT.rows[el.dataset.i]));
     paintSummary();
   }
@@ -240,6 +256,7 @@ App.pages.attendance = async (view, params) => {
   const goto = async (site, date) => {
     if (!(await guard())) { $('#date', view).value = AT.date; const s = $('[name=site]', view); if (s) s.value = AT.site; return; }
     AT.site = site; AT.date = date > App.today ? App.today : date; App.dirty = null;
+    updateSiteStatus();
     $('#date', view).value = AT.date; $('#next', view).disabled = AT.date >= App.today;
     load().catch((ex) => { sheet.innerHTML = `<p class="form-error">${esc(ex.message)}</p>`; });
   };

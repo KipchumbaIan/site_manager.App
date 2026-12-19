@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import audit
 from ..db import IntegrityError, get_db, in_clause
-from ..security import check_site, current_user, scope_sites
+from ..security import check_site_active, current_user, scope_sites
 from ..utils import D, iso_now, num, today
 
 router = APIRouter(prefix="/api/employees", tags=["employees"])
@@ -165,7 +165,7 @@ def list_employees(site_id: Optional[int] = None, department_id: Optional[int] =
 
 @router.post("", status_code=201)
 def create_employee(body: EmployeeIn, user=Depends(current_user), db=Depends(get_db)):
-    check_site(user, body.site_id)
+    check_site_active(db, user, body.site_id)
     _department_in_site(db, body.department_id, body.site_id)
     try:
         cur = db.execute(
@@ -203,6 +203,7 @@ def employee_detail(employee_id: int, user=Depends(current_user), db=Depends(get
 @router.patch("/{employee_id}")
 def update_employee(employee_id: int, body: EmployeeUpdate, user=Depends(current_user), db=Depends(get_db)):
     emp = get_employee(db, user, employee_id)
+    check_site_active(db, user, emp["site_id"])
     if emp["status"] != "active":
         raise HTTPException(409, "This employee has been removed. Restore them before editing")
     new = body.model_dump(exclude_none=True)
@@ -241,7 +242,8 @@ def transfer_employee(employee_id: int, body: TransferIn, user=Depends(current_u
     emp = get_employee(db, user, employee_id)
     if emp["status"] != "active":
         raise HTTPException(409, "This employee has been removed")
-    check_site(user, body.site_id)  # a manager can only move people between their own sites
+    check_site_active(db, user, emp["site_id"])
+    check_site_active(db, user, body.site_id)  # a manager can only move people between their own sites
     _department_in_site(db, body.department_id, body.site_id)
     if body.site_id == emp["site_id"] and body.department_id == emp["department_id"]:
         raise HTTPException(422, "The employee is already in that site and department")
@@ -263,6 +265,7 @@ def transfer_employee(employee_id: int, body: TransferIn, user=Depends(current_u
 def remove_employee(employee_id: int, user=Depends(current_user), db=Depends(get_db)):
     """Soft delete: the record and its history stay; the person leaves future attendance lists."""
     emp = get_employee(db, user, employee_id)
+    check_site_active(db, user, emp["site_id"])
     if emp["status"] == "removed":
         raise HTTPException(409, "Already removed")
     db.execute("UPDATE employees SET status = 'removed', removed_on = ? WHERE id = ?",
@@ -275,6 +278,7 @@ def remove_employee(employee_id: int, user=Depends(current_user), db=Depends(get
 @router.post("/{employee_id}/restore")
 def restore_employee(employee_id: int, user=Depends(current_user), db=Depends(get_db)):
     emp = get_employee(db, user, employee_id)
+    check_site_active(db, user, emp["site_id"])
     if emp["status"] == "active":
         raise HTTPException(409, "Employee is already active")
     db.execute("UPDATE employees SET status = 'active', removed_on = NULL WHERE id = ?", (employee_id,))

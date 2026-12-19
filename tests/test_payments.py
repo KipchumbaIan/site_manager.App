@@ -167,6 +167,7 @@ def test_old_database_is_upgraded():
     """A database made before payments existed gains the new column without losing rows."""
     c = sqlite3.connect(":memory:")
     c.row_factory = sqlite3.Row
+    c.execute("CREATE TABLE sites (id INTEGER PRIMARY KEY)")
     c.execute("CREATE TABLE attendance (id INTEGER PRIMARY KEY, employee_id INTEGER, date TEXT)")
     c.execute("INSERT INTO attendance VALUES (1, 1, '2026-01-01')")
     dbmod._migrate(c)

@@ -56,6 +56,7 @@ def test_migrate_legacy_expense_table():
     with tempfile.TemporaryDirectory() as tmp:
         raw = sqlite3.connect(str(Path(tmp) / "legacy.db"))
         raw.row_factory = sqlite3.Row
+        raw.execute("CREATE TABLE sites (id INTEGER PRIMARY KEY)")
         raw.execute("CREATE TABLE attendance (id INTEGER PRIMARY KEY)")
         raw.execute("CREATE TABLE site_expenses (id INTEGER PRIMARY KEY, site_id INTEGER)")
         db = Connection(raw)

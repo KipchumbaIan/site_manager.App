@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .. import audit
 from .. import exports as X
 from ..db import IntegrityError, get_db, in_clause
-from ..security import check_site, current_user, scope_sites
+from ..security import check_site_active, current_user, scope_sites
 from ..utils import D, date_range, iso_now, num, today
 
 router = APIRouter(prefix="/api/materials", tags=["materials"])
@@ -117,7 +117,7 @@ def low_stock_alerts(site_id: Optional[int] = None, user=Depends(current_user), 
 
 @router.post("", status_code=201)
 def create_material(body: MaterialIn, user=Depends(current_user), db=Depends(get_db)):
-    check_site(user, body.site_id)
+    check_site_active(db, user, body.site_id)
     try:
         cur = db.execute(
             "INSERT INTO materials (name, unit, site_id, quantity_in_stock, initial_quantity, reorder_level, unit_cost, "
@@ -134,6 +134,7 @@ def create_material(body: MaterialIn, user=Depends(current_user), db=Depends(get
 @router.patch("/{material_id}")
 def update_material(material_id: int, body: MaterialUpdate, user=Depends(current_user), db=Depends(get_db)):
     m = get_material(db, user, material_id)
+    check_site_active(db, user, m["site_id"])
     changes = body.model_dump(exclude_unset=True)
     if "name" in changes and changes["name"] is None:
         changes.pop("name")
@@ -178,6 +179,7 @@ def add_transaction(material_id: int, body: TxnIn, user=Depends(current_user), d
     else:
         db.execute("BEGIN IMMEDIATE")
     m = get_material(db, user, material_id)
+    check_site_active(db, user, m["site_id"])
     if body.department_id:
         d = db.execute("SELECT site_id FROM departments WHERE id = ?", (body.department_id,)).fetchone()
         if not d or d["site_id"] != m["site_id"]:

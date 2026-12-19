@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import audit
 from ..db import get_db, in_clause
-from ..security import check_site, current_user, scope_sites
+from ..security import check_site, check_site_active, current_user, scope_sites
 from ..utils import date_range, iso_now, num, today
 
 router = APIRouter(prefix="/api/expenses", tags=["expenses"])
@@ -134,7 +134,7 @@ def list_expenses(start: Optional[str] = None, end: Optional[str] = None, site_i
 
 @router.post("", status_code=201)
 def create_expense(body: ExpenseIn, user=Depends(current_user), db=Depends(get_db)):
-    check_site(user, body.site_id)
+    check_site_active(db, user, body.site_id)
     now = iso_now()
     cur = db.execute(
         "INSERT INTO site_expenses (site_id, expense_date, category, description, amount, payment_method, "
@@ -155,6 +155,7 @@ def create_expense(body: ExpenseIn, user=Depends(current_user), db=Depends(get_d
 @router.patch("/{expense_id}")
 def update_expense(expense_id: int, body: ExpenseUpdate, user=Depends(current_user), db=Depends(get_db)):
     expense = get_expense(db, user, expense_id)
+    check_site_active(db, user, expense["site_id"])
     if expense["paid_on"]:
         raise HTTPException(409, "This expense has already been paid and cannot be edited")
     changes = body.model_dump(exclude_unset=True)
@@ -185,6 +186,7 @@ def update_expense(expense_id: int, body: ExpenseUpdate, user=Depends(current_us
 @router.delete("/{expense_id}")
 def delete_expense(expense_id: int, user=Depends(current_user), db=Depends(get_db)):
     expense = get_expense(db, user, expense_id)
+    check_site_active(db, user, expense["site_id"])
     if expense["paid_on"]:
         raise HTTPException(409, "This expense has already been paid and cannot be deleted")
     db.execute("DELETE FROM site_expenses WHERE id = ?", (expense_id,))

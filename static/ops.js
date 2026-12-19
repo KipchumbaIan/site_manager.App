@@ -202,7 +202,7 @@ App.pages.materials = async (view, params) => {
   if (params.site) MT.site = params.site;
   const today = App.today, from = monthStart();
   view.innerHTML = `
-    <div class="page-head"><h1>Materials</h1><button class="btn primary" id="add">+ Add material</button></div>
+    <div class="page-head"><h1>Materials</h1>${App.sites.some(isSiteActive) ? '<button class="btn primary" id="add">+ Add material</button>' : ''}</div>
     <div class="filters">
       ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(true), MT.site)}</label>` : ''}
       <label class="fld wide"><span>Search</span><input type="search" name="q" value="${esc(MT.q)}" placeholder="Material name" autocomplete="off"></label>
@@ -227,8 +227,10 @@ App.pages.materials = async (view, params) => {
       <article class="card mat" data-id="${m.id}"><header><h3>${esc(m.name)}</h3>${m._offlinePending ? '<span class="chip warn">Pending sync</span>' : m.low_stock ? '<span class="chip bad">Low stock</span>' : '<span class="chip ok">OK</span>'}</header>
         <div class="row"><div class="grow"><span class="qty num">${num(m.quantity_in_stock, 3)}</span> ${esc(m.unit)}<br>
           <small>Reorder at ${num(m.reorder_level, 3)}${App.sites.length > 1 ? ' · ' + esc(m.site_name) : ''}${m.stock_value != null ? ' · worth ' + kes(m.stock_value) : ''}</small></div></div>
-        <div class="btn-row" style="margin-top:.7rem"><button class="btn small primary" data-t="received">Receive</button><button class="btn small" data-t="issued">Issue</button>
-          <button class="btn small" data-t="returned">Return</button><button class="btn small" data-h>History</button><button class="btn small" data-e>Edit</button></div></article>`).join('')}</div>`
+        <div class="btn-row" style="margin-top:.7rem">${isSiteActive(App.sites.find((s) => s.id === m.site_id))
+          ? `<button class="btn small primary" data-t="received">Receive</button><button class="btn small" data-t="issued">Issue</button>
+            <button class="btn small" data-t="returned">Return</button><button class="btn small" data-e>Edit</button>`
+          : '<span class="chip bad">Deactivated · read-only</span>'}<button class="btn small" data-h>History</button></div></article>`).join('')}</div>`
       : '<p class="empty">No materials yet. Add one to start tracking stock.</p>';
   }
   const safeLoad = () => load().catch((ex) => { list.innerHTML = `<p class="form-error">${esc(ex.message)}</p>`; });
@@ -264,9 +266,12 @@ App.pages.materials = async (view, params) => {
       });
     }
   });
-  $('#add', view).onclick = () => {
-    const site = MT.site || String((App.sites.find((s) => s.status === 'active') || App.sites[0]).id);
-    formModal('Add material', `${App.sites.length > 1 ? fld('Site', select('site_id', siteOpts(), site)) : `<input type="hidden" name="site_id" value="${site}">`}
+  $('#add', view)?.addEventListener('click', () => {
+    const activeSites = App.sites.filter(isSiteActive);
+    if (!activeSites.length) return toast('Activate a site before adding materials.', 'err');
+    const currentSite = activeSites.find((s) => String(s.id) === String(MT.site));
+    const site = String((currentSite || activeSites.find((s) => s.status === 'active') || activeSites[0]).id);
+    formModal('Add material', `${activeSites.length > 1 ? fld('Site', select('site_id', siteOpts(false, true), site)) : `<input type="hidden" name="site_id" value="${site}">`}
       ${fld('Material name', input('name', { required: true, attrs: 'placeholder="Cement, Steel bars…" maxlength="100"' }))}
       <div class="grid2">${fld('Unit', input('unit', { required: true, attrs: 'list="units" placeholder="bags" maxlength="20"' }))}
       ${fld('Reorder level', input('reorder_level', { type: 'number', value: 0, required: true, attrs: 'min="0" step="any"' }), 'Alert when stock falls below this.')}</div>
@@ -277,7 +282,7 @@ App.pages.materials = async (view, params) => {
         initial_quantity: Number(v.initial_quantity), unit_cost: v.unit_cost === '' ? null : Number(v.unit_cost) } });
       toast(result.queued ? 'Material saved on this device. It will sync when online.' : 'Material added', 'ok'); safeLoad();
     });
-  };
+  });
 
   const rep = $('#rep', view);
   const repQuery = (extra = {}) => qs({ start: rep.elements.start.value, end: rep.elements.end.value, site_id: MT.site, ...extra });
@@ -308,7 +313,7 @@ App.pages.expenses = async (view) => {
   }
   if (App.sites.length === 1) EX.site = String(App.sites[0].id);
   view.innerHTML = `
-    <div class="page-head"><h1>Expenses</h1><button class="btn primary" id="add-expense">+ Add expense</button></div>
+    <div class="page-head"><h1>Expenses</h1>${App.sites.some(isSiteActive) ? '<button class="btn primary" id="add-expense">+ Add expense</button>' : ''}</div>
     <div class="filters">
       ${App.sites.length > 1 ? `<label class="fld"><span>Site</span>${select('site', siteOpts(true), EX.site)}</label>` : ''}
       <label class="fld"><span>From</span>${input('start', { type: 'date', value: EX.start })}</label>
@@ -320,8 +325,10 @@ App.pages.expenses = async (view) => {
   let data = { expenses: [], total: 0 };
 
   const expenseFields = (e = null) => {
-    const site = e ? e.site_id : (EX.site || String((App.sites.find((s) => s.status === 'active') || App.sites[0]).id));
-    return `${App.sites.length > 1 ? fld('Site', select('site_id', siteOpts(), site)) : `<input type="hidden" name="site_id" value="${site}">`}
+    const activeSites = App.sites.filter(isSiteActive);
+    const currentSite = activeSites.find((s) => String(s.id) === String(EX.site));
+    const site = e ? e.site_id : (currentSite || activeSites.find((s) => s.status === 'active') || activeSites[0])?.id;
+    return `${activeSites.length > 1 ? fld('Site', select('site_id', siteOpts(false, true), site)) : `<input type="hidden" name="site_id" value="${site}">`}
       <div class="grid2">${fld('Expense date', input('expense_date', { type: 'date', value: e ? e.expense_date : App.today, required: true, attrs: `max="${App.today}"` }))}
       ${fld('Amount (KES)', input('amount', { type: 'number', value: e ? e.amount : '', required: true, attrs: 'min="0.01" max="100000000" step="0.01" inputmode="decimal"' }))}</div>
       ${fld('Category', input('category', { value: e ? e.category : '', required: true, attrs: 'maxlength="60" list="expense-categories" placeholder="Transport, Fuel, Meals…"' }))}
@@ -343,13 +350,13 @@ App.pages.expenses = async (view) => {
           <td>${esc(e.description || '')}${e.notes ? `<br><small>${esc(e.notes)}</small>` : ''}</td><td class="num"><b>${num(e.amount)}</b></td>
           <td>${EXPENSE_METHOD[e.payment_method]}${e.reference ? `<br><small>${esc(e.reference)}</small>` : ''}</td>
           <td>${e.paid_on ? `<span class="chip ok">Paid ${fmtShort(e.paid_on)}</span>` : '<span class="chip warn">Unpaid</span>'}</td>
-          <td>${e.paid_on ? '' : `<button class="btn small" data-edit-expense="${e.id}">Edit</button>`}</td></tr>`).join('')}</tbody>
+          <td>${e.paid_on || !isSiteActive(App.sites.find((s) => s.id === e.site_id)) ? '' : `<button class="btn small" data-edit-expense="${e.id}">Edit</button>`}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td class="name" colspan="3">Total</td><td class="num"><b>${kes(data.total)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`
         : '<p class="empty">No expenses recorded for this selection.</p>'}`;
     } catch (ex) { list.innerHTML = `<p class="form-error">${esc(ex.message)}</p>`; }
   }
 
-  $('#add-expense', view).onclick = () => formModal('Add expense', expenseFields(), 'Add expense', async (v) => {
+  $('#add-expense', view)?.addEventListener('click', () => formModal('Add expense', expenseFields(), 'Add expense', async (v) => {
     const result = await api('/expenses', { method: 'POST', body: {
       site_id: Number(v.site_id), expense_date: v.expense_date, category: v.category,
       description: v.description || null, amount: Number(v.amount), payment_method: v.payment_method,
@@ -357,7 +364,7 @@ App.pages.expenses = async (view) => {
     } });
     toast(result.queued ? 'Expense saved on this device. It will sync when online.' : 'Expense added', 'ok');
     await load();
-  });
+  }));
 
   list.addEventListener('click', (e) => {
     const b = e.target.closest('[data-edit-expense]');
@@ -434,24 +441,39 @@ const adminTabs = {
     const redraw = async () => { await loadRefs(); adminTabs.sites(box); };
     box.innerHTML = `<div class="btn-row" style="margin-bottom:.9rem"><button class="btn primary" id="addsite">+ Add site</button></div>
       <p class="hint">New sites and departments take effect immediately. No code changes are needed.</p>
-      <div class="cards two">${App.sites.map((s) => `<article class="card"><header><h3>${esc(s.name)}</h3><span class="chip ${s.status === 'active' ? 'ok' : ''}">${s.status}</span></header>
+      <div class="cards two">${App.sites.map((s) => `<article class="card"><header><h3>${esc(s.name)}</h3><span class="chip ${isSiteActive(s) && s.status === 'active' ? 'ok' : !isSiteActive(s) ? 'bad' : ''}">${isSiteActive(s) ? s.status : 'Deactivated'}</span></header>
         <p class="muted" style="margin:0 0 .6rem">${esc(s.location)} · started ${fmtShort(s.start_date)}</p>
         <div class="btn-row" style="margin-bottom:.7rem">${App.deps.filter((d) => d.site_id === s.id).map((d) => `<button class="chip" data-dept="${d.id}" title="Rename">${esc(d.name)}</button>`).join('') || '<small>No departments yet</small>'}</div>
-        <div class="btn-row"><button class="btn small" data-add-dept="${s.id}">+ Department</button><button class="btn small" data-edit-site="${s.id}">Edit site</button></div></article>`).join('')}</div>`;
+        <div class="btn-row">${isSiteActive(s) ? `<button class="btn small" data-add-dept="${s.id}">+ Department</button>` : ''}
+          <button class="btn small" data-toggle-site="${s.id}">${isSiteActive(s) ? 'Deactivate site' : 'Activate site'}</button>
+          <button class="btn small" data-edit-site="${s.id}">Edit site</button></div></article>`).join('')}</div>`;
     $('#addsite', box).onclick = () => formModal('Add site', `${fld('Site name', input('name', { required: true, attrs: 'maxlength="100"' }))}
       ${fld('Location', input('location', { required: true, attrs: 'maxlength="150"' }))}${fld('Start date', input('start_date', { type: 'date', value: App.today, required: true }))}`, 'Add site',
       async (v) => { await api('/sites', { method: 'POST', body: v }); toast('Site added', 'ok'); await redraw(); });
-    box.onclick = (e) => {
+    box.onclick = async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.addDept) formModal('Add department', fld('Department name', input('name', { required: true, attrs: 'placeholder="Masonry, Plumbing…" maxlength="60"' })), 'Add',
         async (v) => { await api('/departments', { method: 'POST', body: { site_id: Number(b.dataset.addDept), name: v.name } }); toast('Department added', 'ok'); await redraw(); });
+      else if (b.dataset.toggleSite) {
+        const s = App.sites.find((x) => String(x.id) === b.dataset.toggleSite);
+        const activating = !isSiteActive(s);
+        if (!activating && !(await confirmBox(
+          `Deactivate ${s.name}? Existing records remain viewable, but no new records or edits will be allowed.`,
+          { ok: 'Deactivate', danger: true }))) return;
+        try {
+          await api('/sites/' + s.id, { method: 'PATCH', body: { is_active: activating } });
+          toast(activating ? 'Site activated' : 'Site deactivated', 'ok');
+          await redraw();
+        } catch (ex) { toast(ex.message, 'err'); }
+      }
       else if (b.dataset.dept) { const d = App.deps.find((x) => String(x.id) === b.dataset.dept);
         formModal('Edit department', fld('Name', input('name', { value: d.name, required: true, attrs: 'maxlength="60"' })), 'Save',
           async (v) => { await api('/departments/' + d.id, { method: 'PATCH', body: { name: v.name } }); toast('Renamed', 'ok'); await redraw(); },
           { onMount: (form, m) => deleteButton(form, m, `Delete department "${d.name}"?`, '/departments/' + d.id, 'Department deleted', redraw) }); }
       else if (b.dataset.editSite) { const s = App.sites.find((x) => String(x.id) === b.dataset.editSite);
         formModal('Edit ' + s.name, `${fld('Site name', input('name', { value: s.name, required: true }))}${fld('Location', input('location', { value: s.location, required: true }))}
-          ${fld('Start date', input('start_date', { type: 'date', value: s.start_date, required: true }))}${fld('Status', select('status', [['active', 'Active'], ['completed', 'Completed']], s.status))}`, 'Save',
+          ${fld('Start date', input('start_date', { type: 'date', value: s.start_date, required: true }))}${fld('Status', select('status', [['active', 'Active'], ['completed', 'Completed']], s.status))}
+          ${fld('Site access', select('is_active', [['true', 'Active — allow new records'], ['false', 'Deactivated — block new records']], String(isSiteActive(s))))}`, 'Save',
           async (v) => { await api('/sites/' + s.id, { method: 'PATCH', body: v }); toast('Saved', 'ok'); await redraw(); },
           { onMount: (form, m) => deleteButton(form, m, `Permanently delete the site "${s.name}" and its empty departments?`, '/sites/' + s.id, 'Site deleted', redraw) }); }
     };

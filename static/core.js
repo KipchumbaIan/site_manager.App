@@ -145,7 +145,12 @@ function confirmBox(message, { ok = 'Yes', danger = false } = {}) {
 const fld = (label, inner, hint = '') => `<label class="fld"><span>${esc(label)}</span>${inner}${hint ? `<small>${esc(hint)}</small>` : ''}</label>`;
 const input = (name, o = {}) => `<input name="${name}" type="${o.type || 'text'}" value="${esc(o.value ?? '')}" ${o.required ? 'required' : ''} ${o.attrs || ''}>`;
 const select = (name, opts, value, attrs = '') => `<select name="${name}" ${attrs}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-const siteOpts = (all = false) => (all && App.sites.length > 1 ? [['', 'All sites']] : []).concat(App.sites.map((s) => [s.id, s.name + (s.status === 'completed' ? ' (completed)' : '')]));
+const isSiteActive = (site) => !!site && site.is_active !== false && site.is_active !== 0;
+const siteOpts = (all = false, activeOnly = false) => {
+  const sites = activeOnly ? App.sites.filter(isSiteActive) : App.sites;
+  return (all && sites.length > 1 ? [['', 'All sites']] : []).concat(sites.map((s) =>
+    [s.id, s.name + (!isSiteActive(s) ? ' (deactivated)' : s.status === 'completed' ? ' (completed)' : '')]));
+};
 const deptOpts = (siteId, placeholder = '') => (placeholder ? [['', placeholder]] : []).concat(App.deps.filter((d) => String(d.site_id) === String(siteId)).map((d) => [d.id, d.name]));
 function linkSiteDept(form, siteName = 'site_id', deptName = 'department_id', placeholder = '') {
   const s = form.elements[siteName], d = form.elements[deptName];
