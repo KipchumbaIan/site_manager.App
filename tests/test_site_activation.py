@@ -16,6 +16,11 @@ def test_deactivated_site_is_read_only_until_reactivated(client, admin):
 
     assert client.patch(f"/api/sites/{site['id']}", headers=admin, json={"is_active": False}).status_code == 200
     assert not site_by_name(client, admin, site["name"])["is_active"]
+    dashboard_site = next(
+        row for row in client.get("/api/dashboard", headers=admin).json()["sites"]
+        if row["id"] == site["id"]
+    )
+    assert not dashboard_site["is_active"]
 
     # Historical records remain available on deactivated sites.
     assert client.get(f"/api/employees/{employee['id']}", headers=admin).status_code == 200
@@ -52,6 +57,11 @@ def test_deactivated_site_is_read_only_until_reactivated(client, admin):
     }).status_code == 409
 
     assert client.patch(f"/api/sites/{site['id']}", headers=admin, json={"is_active": True}).status_code == 200
+    dashboard_site = next(
+        row for row in client.get("/api/dashboard", headers=admin).json()["sites"]
+        if row["id"] == site["id"]
+    )
+    assert dashboard_site["is_active"]
     assert client.post("/api/expenses", headers=admin, json={
         "site_id": site["id"], "expense_date": TODAY, "category": "Fuel", "amount": 200,
     }).status_code == 201

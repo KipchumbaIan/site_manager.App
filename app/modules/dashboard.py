@@ -21,7 +21,7 @@ def dashboard(start: Optional[str] = None, end: Optional[str] = None, user=Depen
     start, end = date_range(start, end)
     ids = scope_sites(user)
     ph = in_clause(ids)
-    sites = [dict(r) for r in db.execute(f"SELECT id, name, location, status FROM sites WHERE id IN {ph} "
+    sites = [dict(r) for r in db.execute(f"SELECT id, name, location, status, is_active FROM sites WHERE id IN {ph} "
                                          "ORDER BY status, name", ids)]
     headcount = {r["site_id"]: r["n"] for r in db.execute(
         f"SELECT site_id, COUNT(*) AS n FROM employees WHERE status = 'active' AND site_id IN {ph} GROUP BY site_id", ids)}
