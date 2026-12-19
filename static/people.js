@@ -13,10 +13,11 @@ App.pages.dashboard = async (view) => {
   };
   view.innerHTML = `
     <div class="page-head"><h1>Dashboard</h1><span class="muted">${fmtDate(d.date)}</span></div>
-    <div class="stats">
+    <div class="stats dashboard-stats">
       <div class="stat"><b>${num(t.employees, 0)}</b><span>Active workers</span></div>
       <div class="stat"><b>${num(t.present_today, 0)}</b><span>Working today</span></div>
       <div class="stat"><b>${kes(t.wages_payable)}</b><span>Wages still unpaid<br>${rangeLabel(d.start, d.end)}</span></div>
+      <div class="stat"><b>${kes(t.expenses_total)}</b><span>Expenses this period<br>${rangeLabel(d.start, d.end)}</span></div>
       <div class="stat ${t.low_stock_items ? 'alert' : ''}"><b>${num(t.low_stock_items, 0)}</b><span>Low-stock items</span></div>
     </div>
     <div class="cards two">${d.sites.map((s) => `
@@ -25,6 +26,8 @@ App.pages.dashboard = async (view) => {
         <p class="muted" style="margin:0 0 .7rem">${esc(s.location)}</p>
         <div class="row" style="margin-bottom:.7rem"><div class="grow"><b>${s.employees}</b><br><small>workers</small></div>
           <div class="grow"><b>${kes(s.wages_payable)}</b><br><small>wages unpaid this period</small></div></div>
+        <div class="row" style="margin-bottom:.7rem"><div class="grow"><b>${kes(s.expenses_total)}</b><br><small>expenses this period</small></div>
+          <div class="grow"><b>${kes(s.expenses_payable)}</b><br><small>expenses unpaid</small></div></div>
         <small>Today's attendance</small>${bar(s)}
         <p style="margin:.8rem 0 .3rem">${s.low_stock.length
           ? `<span class="chip bad">Low stock</span> ${s.low_stock.map((m) => `${esc(m.name)} (${num(m.quantity_in_stock)} ${esc(m.unit)})`).join(', ')}`

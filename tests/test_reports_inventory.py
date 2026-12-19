@@ -228,10 +228,25 @@ def test_stock_changes_are_audited(client, admin, mgr1):
 
 # ---------- dashboard + multi-site ----------
 def test_dashboard(client, admin, mgr1):
+    riverside = site_by_name(client, admin, "Riverside Apartments")
+    unpaid = client.post("/api/expenses", headers=admin, json={
+        "site_id": riverside["id"], "expense_date": YESTERDAY, "category": "Transport", "amount": 1250,
+    })
+    paid = client.post("/api/expenses", headers=admin, json={
+        "site_id": riverside["id"], "expense_date": TODAY, "category": "Fuel", "amount": 750,
+    })
+    assert unpaid.status_code == paid.status_code == 201
+    settled = client.post("/api/payments", headers=admin, json={
+        "start": TODAY, "end": TODAY, "site_id": riverside["id"], "method": "cash", "include_expenses": True,
+    })
+    assert settled.status_code == 201
+
     d = client.get("/api/dashboard", headers=admin).json()
     assert len(d["sites"]) == 2
     s1 = next(s for s in d["sites"] if s["name"] == "Riverside Apartments")
     assert s1["employees"] == 5 and s1["today"]["not_marked"] == 5 and s1["wages_payable"] > 0
+    assert s1["expenses_total"] == d["totals"]["expenses_total"] == 2000
+    assert s1["expenses_payable"] == d["totals"]["expenses_payable"] == 1250
     e = emp_by_name(client, admin, "John Kamau")
     mark(client, admin, e["site_id"], TODAY, [{"employee_id": e["id"], "status": "present"}])
     s1 = next(s for s in client.get("/api/dashboard", headers=admin).json()["sites"] if s["name"] == "Riverside Apartments")

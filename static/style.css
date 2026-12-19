@@ -99,6 +99,8 @@ button.card:hover { border-color: var(--ink-2); }
 @media (min-width: 700px) { .cards.two { grid-template-columns: 1fr 1fr; } .cards.three { grid-template-columns: repeat(3, 1fr); } }
 .stats { display: grid; gap: .6rem; grid-template-columns: repeat(2, 1fr); margin-bottom: 1rem; }
 @media (min-width: 700px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+.stats.dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 700px) { .stats.dashboard-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .stat { background: var(--ink); color: #fff; border-radius: var(--radius); padding: .8rem 1rem; }
 .stat b { display: block; font-size: clamp(1.1rem, 5vw, 1.4rem); line-height: 1.15; overflow-wrap: anywhere; }
 .stat span { font-size: .8rem; color: #c9d2d8; }
