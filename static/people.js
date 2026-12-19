@@ -22,7 +22,7 @@ App.pages.dashboard = async (view) => {
     </div>
     <div class="cards two dashboard-sites">${d.sites.map((s) => `
       <article class="card dashboard-site">
-        <header><h3>${esc(s.name)}</h3><span class="chip ${!isSiteActive(s) ? 'bad' : s.status === 'active' ? 'ok' : ''}">${!isSiteActive(s) ? 'Deactivated' : s.status === 'active' ? 'Active' : 'Completed'}</span></header>
+        <header><h3>${esc(s.name)}</h3><span class="chip ${isSiteActive(s) ? 'ok' : 'bad'}">${isSiteActive(s) ? 'Active' : 'Suspended'}</span></header>
         <p class="muted" style="margin:0 0 .7rem">${esc(s.location)}</p>
         <div class="row" style="margin-bottom:.7rem"><div class="grow"><b>${s.employees}</b><br><small>workers</small></div>
           <div class="grow"><b>${kes(s.wages_payable)}</b><br><small>wages unpaid this period</small></div></div>
