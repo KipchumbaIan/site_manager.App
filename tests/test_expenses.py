@@ -46,6 +46,10 @@ def test_expense_validation(client, admin):
     created = client.post("/api/expenses", headers=admin, json=base)
     expense_id = created.json()["id"]
     assert client.patch(f"/api/expenses/{expense_id}", headers=admin, json={}).status_code == 422
+    legacy = client.post("/api/expenses", headers=admin, json={
+        "site_id": site["id"], "date": YESTERDAY, "category": "Transport", "amount": 554.86,
+    })
+    assert legacy.status_code == 201
 
 
 def test_migrate_legacy_expense_table():

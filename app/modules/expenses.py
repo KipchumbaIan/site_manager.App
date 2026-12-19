@@ -1,5 +1,5 @@
 """Site expenses: add and edit day-to-day costs for each construction site."""
-from datetime import date
+from datetime import date as Date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,8 +15,8 @@ router = APIRouter(prefix="/api/expenses", tags=["expenses"])
 
 class ExpenseIn(BaseModel):
     site_id: int
-    expense_date: Optional[date] = None
-    date: Optional[date] = None
+    expense_date: Optional[Date] = None
+    date: Optional[Date] = None
     category: str = Field(default="Other", min_length=2, max_length=60)
     description: Optional[str] = Field(None, max_length=200)
     amount: float = Field(gt=0, le=100_000_000)
@@ -48,8 +48,8 @@ class ExpenseIn(BaseModel):
 
 
 class ExpenseUpdate(BaseModel):
-    expense_date: Optional[date] = None
-    date: Optional[date] = None
+    expense_date: Optional[Date] = None
+    date: Optional[Date] = None
     category: Optional[str] = Field(None, min_length=2, max_length=60)
     description: Optional[str] = Field(None, max_length=200)
     amount: Optional[float] = Field(None, gt=0, le=100_000_000)
