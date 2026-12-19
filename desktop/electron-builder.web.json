@@ -1,0 +1,28 @@
+{
+  "appId": "com.kipchumbaian.sitemanager.web",
+  "productName": "Site Manager Web",
+  "directories": {
+    "output": "dist-web"
+  },
+  "files": [
+    "main.cjs",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "mode-web.json",
+      "to": "site-manager-mode.json"
+    }
+  ],
+  "win": {
+    "target": "nsis",
+    "artifactName": "Site-Manager-Web-Setup-${version}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  }
+}

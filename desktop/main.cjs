@@ -7,9 +7,15 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { app, BrowserWindow, dialog, shell } = require('electron');
 
+const SITE_URL = 'https://site-manager-app.onrender.com/';
+const buildMode = app.isPackaged
+  ? JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'site-manager-mode.json'), 'utf8')).mode
+  : (process.env.SITE_MANAGER_MODE || 'standalone');
+if (!['standalone', 'web'].includes(buildMode)) throw new Error(`Unknown Site Manager build mode: ${buildMode}`);
+const isLocalApp = buildMode === 'standalone';
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
-const dataDirectory = path.join(app.getPath('appData'), 'Site Manager');
+const dataDirectory = path.join(app.getPath('appData'), isLocalApp ? 'Site Manager' : 'Site Manager Web');
 app.setPath('userData', dataDirectory);
 
 let serverProcess;
@@ -137,6 +143,12 @@ function stopBackend() {
 
 function createWindow(siteUrl) {
   siteOrigin = new URL(siteUrl).origin;
+  const webPreferences = {
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+  };
+  if (isLocalApp) webPreferences.preload = path.join(__dirname, 'preload.cjs');
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
@@ -144,12 +156,7 @@ function createWindow(siteUrl) {
     minHeight: 600,
     autoHideMenuBar: true,
     backgroundColor: '#f3f0e8',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
+    webPreferences,
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -162,12 +169,14 @@ function createWindow(siteUrl) {
     openExternal(url);
   });
   mainWindow.loadURL(siteUrl).catch((error) => {
-    console.error('Unable to load the local Site Manager:', error);
+    console.error('Unable to load Site Manager:', error);
     if (!mainWindow.isDestroyed()) {
       dialog.showMessageBox(mainWindow, {
         type: 'error',
         title: 'Unable to open Site Manager',
-        message: 'The local Site Manager server is running, but its page could not be opened.',
+        message: isLocalApp
+          ? 'The local Site Manager server is running, but its page could not be opened.'
+          : 'Connect to the internet and reopen the web app.',
         detail: error.message,
       });
     }
@@ -176,12 +185,18 @@ function createWindow(siteUrl) {
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
-  app.setAppUserModelId('com.kipchumbaian.sitemanager.desktop');
-  fs.mkdirSync(app.getPath('userData'), { recursive: true });
+  app.setAppUserModelId(isLocalApp
+    ? 'com.kipchumbaian.sitemanager.desktop'
+    : 'com.kipchumbaian.sitemanager.web');
+  fs.mkdirSync(dataDirectory, { recursive: true });
   try {
-    const port = await localPort(dataDirectory);
-    await startBackend(port, dataDirectory);
-    createWindow(`http://127.0.0.1:${port}/`);
+    if (isLocalApp) {
+      const port = await localPort(dataDirectory);
+      await startBackend(port, dataDirectory);
+      createWindow(`http://127.0.0.1:${port}/`);
+    } else {
+      createWindow(SITE_URL);
+    }
   } catch (error) {
     console.error('Unable to start the local Site Manager:', error);
     dialog.showErrorBox('Unable to start Site Manager', error.message);

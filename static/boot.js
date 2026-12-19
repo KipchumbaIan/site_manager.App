@@ -1,6 +1,6 @@
 'use strict';
 /* Starts the app once every page module has registered itself. */
-if (!window.SITE_MANAGER_NATIVE && !window.SITE_MANAGER_DESKTOP &&
+if (!window.SITE_MANAGER_NATIVE && !window.SITE_MANAGER_LOCAL_APP &&
     'serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/service-worker.js').catch(error => {
@@ -18,7 +18,7 @@ if (!window.SITE_MANAGER_NATIVE && !window.SITE_MANAGER_DESKTOP &&
   }
   App.token = store.get('token');
   if (!App.token) {
-    if (window.SITE_MANAGER_DESKTOP) {
+    if (window.SITE_MANAGER_LOCAL_APP) {
       try {
         const { needs_setup: needsSetup } = await api('/auth/setup-status');
         if (needsSetup) return renderLocalSetup();

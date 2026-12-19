@@ -18,5 +18,6 @@ data/*.db-*
 /desktop/node_modules/
 /desktop/dist/
 /desktop/dist-standalone/
+/desktop/dist-web/
 /desktop/backend-dist/
 /desktop/pyinstaller-work/

@@ -1,17 +1,26 @@
 # Site Manager for Windows
 
-The Windows app bundles and starts its own local FastAPI server. It works without internet and does not connect
-or synchronize with the hosted Render service. Its SQLite data is stored at
-`%APPDATA%\Site Manager\site.db`, separate from both Render and the repository's `data\site.db`.
+Two separate Windows apps are available:
 
-On first launch, create the local Admin account with a password of at least 12 characters. Add sites and workers
-to begin using the app. Back up `site.db` to preserve local records.
+- **Site Manager Standalone** bundles and starts its own local FastAPI server. It works without internet and does not
+  connect or synchronize with the hosted Render service. Its SQLite data is stored at
+  `%APPDATA%\Site Manager\site.db`, separate from both Render and the repository's `data\site.db`. On first launch,
+  create the local Admin account with a password of at least 12 characters.
+- **Site Manager Web** opens the hosted service at `https://site-manager-app.onrender.com/` and requires internet.
+  It does not run a local backend or keep a separate copy of the site's database. It has a separate Windows app profile
+  so it can be installed and used alongside Standalone.
+
+The two apps are independent. Data entered in the standalone app is not synchronized to the web app. Back up the
+standalone `site.db` file to preserve its local records.
 
 ## Install
 
-Download the `site-manager-windows-installer` artifact from a successful Windows Installer workflow run. Run
-`Site-Manager-Setup-1.1.0.exe` and follow the installer. The installer is not code-signed, so Windows may show
-an unknown-publisher warning.
+Download the matching installer artifact from a successful Windows Installer workflow run:
+
+- `site-manager-standalone-windows-installer` contains `Site-Manager-Standalone-Setup-1.2.0.exe`.
+- `site-manager-web-windows-installer` contains `Site-Manager-Web-Setup-1.2.0.exe`.
+
+Run either or both installers. The installers are not code-signed, so Windows may show an unknown-publisher warning.
 
 ## Build
 
@@ -23,5 +32,6 @@ npm ci
 npm run dist:win
 ```
 
-The installer is written to `dist-standalone\Site-Manager-Setup-1.1.0.exe`. The `build:server` step creates the bundled
-local API executable before electron-builder packages the installer.
+The standalone installer is written to `dist-standalone\`; the web installer is written to `dist-web\`. The standalone
+build creates the bundled local API executable before electron-builder packages it. To build just one app, run
+`npm run dist:win:standalone` or `npm run dist:win:web`.

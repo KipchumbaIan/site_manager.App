@@ -1,6 +1,6 @@
 {
   "name": "site-manager-windows",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "author": "Site Manager",
   "description": "Windows desktop app for Site Manager",
@@ -9,39 +9,12 @@
     "start": "electron .",
     "test": "node --check main.cjs && node --check preload.cjs",
     "build:server": "python build_server.py",
-    "dist:win": "npm run build:server && electron-builder --win nsis"
+    "dist:win:standalone": "npm run build:server && electron-builder --win nsis --config electron-builder.standalone.json",
+    "dist:win:web": "electron-builder --win nsis --config electron-builder.web.json",
+    "dist:win": "npm run dist:win:standalone && npm run dist:win:web"
   },
   "devDependencies": {
     "electron": "45.8.1",
     "electron-builder": "26.18.1"
-  },
-  "build": {
-    "appId": "com.kipchumbaian.sitemanager.desktop",
-    "productName": "Site Manager",
-    "directories": {
-      "output": "dist-standalone"
-    },
-    "files": [
-      "main.cjs",
-      "preload.cjs",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-          "from": "backend-dist/site-manager-server",
-          "to": "backend"
-      }
-    ],
-    "win": {
-      "target": "nsis",
-      "artifactName": "Site-Manager-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
-    }
   }
 }

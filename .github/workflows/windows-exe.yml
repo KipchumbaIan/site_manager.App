@@ -43,7 +43,13 @@ jobs:
         run: npm run dist:win
       - uses: actions/upload-artifact@v4
         with:
-          name: site-manager-windows-installer
+          name: site-manager-standalone-windows-installer
           path: desktop/dist-standalone/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-manager-web-windows-installer
+          path: desktop/dist-web/*.exe
           if-no-files-found: error
           retention-days: 14

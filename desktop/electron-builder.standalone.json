@@ -1,0 +1,33 @@
+{
+  "appId": "com.kipchumbaian.sitemanager.desktop",
+  "productName": "Site Manager Standalone",
+  "directories": {
+    "output": "dist-standalone"
+  },
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "backend-dist/site-manager-server",
+      "to": "backend"
+    },
+    {
+      "from": "mode-standalone.json",
+      "to": "site-manager-mode.json"
+    }
+  ],
+  "win": {
+    "target": "nsis",
+    "artifactName": "Site-Manager-Standalone-Setup-${version}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  }
+}
