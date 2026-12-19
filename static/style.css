@@ -108,6 +108,17 @@ button.card:hover { border-color: var(--ink-2); }
 .stat.due { background: var(--accent); color: var(--on-accent); }
 .stat.due span { color: #4a3a00; }
 .stat.alert span { color: #ffe3e0; }
+.dashboard-stats .stat.workers { background: #315e77; }
+.dashboard-stats .stat.attendance { background: #28704f; }
+.dashboard-stats .stat.wages { background: #79551f; }
+.dashboard-stats .stat.expenses { background: var(--accent); color: var(--on-accent); }
+.dashboard-stats .stat.expenses span { color: #4a3a00; }
+.dashboard-stats .stat.stock { background: #594b74; }
+.dashboard-stats .stat.stock.alert { background: var(--bad); }
+.dashboard-sites .dashboard-site:nth-child(4n + 1) { background: #eaf3f8; border-color: #c8dce8; }
+.dashboard-sites .dashboard-site:nth-child(4n + 2) { background: #edf5ed; border-color: #cbdcc9; }
+.dashboard-sites .dashboard-site:nth-child(4n + 3) { background: #fbf3e5; border-color: #e7d8b8; }
+.dashboard-sites .dashboard-site:nth-child(4n) { background: #f2eef8; border-color: #d9cfe8; }
 .row { display: flex; align-items: center; gap: .75rem; }
 .row .grow { flex: 1; min-width: 0; }
 .row b { overflow-wrap: anywhere; }
