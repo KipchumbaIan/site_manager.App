@@ -302,6 +302,10 @@ const EX = { site: '', start: monthStart(), end: App.today, category: '', q: '' 
 const EXPENSE_METHOD = { cash: 'Cash', mpesa: 'M-Pesa', bank: 'Bank', other: 'Other' };
 
 App.pages.expenses = async (view) => {
+  if (!App.sites.length) {
+    view.innerHTML = '<div class="page-head"><h1>Expenses</h1></div><p class="empty">Add a site before recording expenses.</p>';
+    return;
+  }
   if (App.sites.length === 1) EX.site = String(App.sites[0].id);
   view.innerHTML = `
     <div class="page-head"><h1>Expenses</h1><button class="btn primary" id="add-expense">+ Add expense</button></div>

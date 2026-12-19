@@ -141,6 +141,26 @@ def _migrate(conn) -> None:
                 "ALTER TABLE site_expenses ADD COLUMN IF NOT EXISTS "
                 "paid_by INTEGER REFERENCES users(id)"
             )
+            expense_columns = (
+                ("expense_date", "TEXT"),
+                ("category", "TEXT"),
+                ("description", "TEXT"),
+                ("amount", "NUMERIC"),
+                ("payment_method", "TEXT"),
+                ("reference", "TEXT"),
+                ("notes", "TEXT"),
+                ("created_by", "INTEGER REFERENCES users(id)"),
+                ("created_at", "TEXT"),
+                ("updated_at", "TEXT"),
+            )
+            for column, column_type in expense_columns:
+                conn.execute(
+                    f"ALTER TABLE site_expenses ADD COLUMN IF NOT EXISTS "
+                    f"{column} {column_type}"
+                )
+            conn.execute(
+                "ALTER TABLE site_expenses ALTER COLUMN payment_method SET DEFAULT 'cash'"
+            )
     else:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(attendance)")}
         if "payment_id" not in cols:
@@ -152,6 +172,24 @@ def _migrate(conn) -> None:
                 conn.execute("ALTER TABLE site_expenses ADD COLUMN paid_on TEXT")
             if "paid_by" not in expense_cols:
                 conn.execute("ALTER TABLE site_expenses ADD COLUMN paid_by INTEGER REFERENCES users(id)")
+            expense_columns = (
+                ("expense_date", "TEXT"),
+                ("category", "TEXT"),
+                ("description", "TEXT"),
+                ("amount", "NUMERIC"),
+                ("payment_method", "TEXT"),
+                ("reference", "TEXT"),
+                ("notes", "TEXT"),
+                ("created_by", "INTEGER REFERENCES users(id)"),
+                ("created_at", "TEXT"),
+                ("updated_at", "TEXT"),
+            )
+            for column, column_type in expense_columns:
+                if column not in expense_cols:
+                    default = " DEFAULT 'cash'" if column == "payment_method" else ""
+                    conn.execute(
+                        f"ALTER TABLE site_expenses ADD COLUMN {column} {column_type}{default}"
+                    )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_attendance_payment ON attendance(payment_id)")
 
 
