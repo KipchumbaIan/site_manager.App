@@ -1,14 +1,15 @@
 {
   "name": "site-manager-windows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "author": "Site Manager",
   "description": "Windows desktop app for Site Manager",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --check main.cjs",
-    "dist:win": "electron-builder --win nsis"
+    "test": "node --check main.cjs && node --check preload.cjs",
+    "build:server": "python build_server.py",
+    "dist:win": "npm run build:server && electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "45.8.1",
@@ -18,11 +19,18 @@
     "appId": "com.kipchumbaian.sitemanager.desktop",
     "productName": "Site Manager",
     "directories": {
-      "output": "dist"
+      "output": "dist-standalone"
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json"
+    ],
+    "extraResources": [
+      {
+          "from": "backend-dist/site-manager-server",
+          "to": "backend"
+      }
     ],
     "win": {
       "target": "nsis",

@@ -244,6 +244,42 @@ function accountSheet() {
 }
 
 /* ---------- login ---------- */
+function renderLocalSetup() {
+  $('#app').innerHTML = `<div class="login"><form class="box" id="local-setup-form" novalidate>${LOGO}
+    <h1>Set up Site Manager</h1><p>This standalone app keeps its data on this PC. Create the first Admin account to begin.</p>
+    ${fld('Admin full name', input('full_name', { required: true, attrs: 'maxlength="100" autocomplete="name"' }))}
+    ${fld('Admin username', input('username', { required: true, attrs: 'minlength="3" maxlength="40" pattern="[A-Za-z0-9._-]+"' }))}
+    ${fld('Password', input('password', { type: 'password', required: true, attrs: 'minlength="12" maxlength="200" autocomplete="new-password"' }))}
+    ${fld('Confirm password', input('confirm_password', { type: 'password', required: true, attrs: 'minlength="12" maxlength="200" autocomplete="new-password"' }))}
+    <div class="form-error" role="alert" hidden></div>
+    <button class="btn primary block" type="submit">Create Admin account</button></form></div>`;
+  const form = $('#local-setup-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const values = Object.fromEntries(new FormData(form));
+    const button = $('[type=submit]', form), error = $('.form-error', form);
+    if (values.password !== values.confirm_password) {
+      error.textContent = 'Passwords do not match.';
+      error.hidden = false;
+      return;
+    }
+    button.disabled = true; error.hidden = true;
+    try {
+      const { token } = await api('/auth/setup', { method: 'POST', body: {
+        username: values.username, full_name: values.full_name, password: values.password,
+      } });
+      App.token = token; store.set('token', token);
+      await start();
+    } catch (ex) {
+      error.textContent = ex.message;
+      error.hidden = false;
+      button.disabled = false;
+    }
+  });
+  $('input[name=full_name]', form).focus();
+}
+
 function renderLogin(message = '', success = false) {
   $('#app').innerHTML = `<div class="login"><form class="box" novalidate>${LOGO}<h1>Site Manager</h1><p>Sign in to continue</p>
     ${fld('Username', input('username', { required: true, attrs: 'autocomplete="username" autocapitalize="none" autocorrect="off"' }))}

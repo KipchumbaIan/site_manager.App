@@ -17,3 +17,6 @@ data/*.db-*
 /mobile/android/**/*.keystore
 /desktop/node_modules/
 /desktop/dist/
+/desktop/dist-standalone/
+/desktop/backend-dist/
+/desktop/pyinstaller-work/

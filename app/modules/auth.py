@@ -178,6 +178,61 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class LocalSetupIn(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[A-Za-z0-9._-]+$")
+    full_name: str = Field(min_length=2, max_length=100)
+    password: str = Field(min_length=12, max_length=200)
+
+    @field_validator("username")
+    @classmethod
+    def lower_username(cls, value):
+        return value.strip().lower()
+
+    @field_validator("full_name")
+    @classmethod
+    def tidy_name(cls, value):
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Full name must be at least 2 characters")
+        return value
+
+
+def _local_desktop_enabled():
+    return os.environ.get("SITE_MANAGER_LOCAL_APP") == "1"
+
+
+@router.get("/auth/setup-status")
+def setup_status(db=Depends(get_db)):
+    needs_setup = _local_desktop_enabled() and not db.execute(
+        "SELECT 1 FROM users LIMIT 1"
+    ).fetchone()
+    return {"needs_setup": needs_setup}
+
+
+@router.post("/auth/setup")
+def setup_local_admin(body: LocalSetupIn, db=Depends(get_db)):
+    if not _local_desktop_enabled():
+        raise HTTPException(404, "Local setup is not enabled")
+    try:
+        db.execute("BEGIN" if db.is_postgres else "BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            raise HTTPException(409, "This local app has already been set up")
+        cur = db.execute(
+            "INSERT INTO users (username, full_name, password_hash, role, is_active, created_at) "
+            "VALUES (?, ?, ?, 'admin', 1, ?)",
+            (body.username, body.full_name, hash_password(body.password), iso_now()),
+        )
+        token = create_session(db, cur.lastrowid)
+        db.commit()
+        return {"token": token}
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "That username is already in use") from exc
+
+
 class PasswordChange(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8, max_length=200)

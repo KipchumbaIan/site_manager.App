@@ -1,6 +1,7 @@
 'use strict';
 /* Starts the app once every page module has registered itself. */
-if (!window.SITE_MANAGER_NATIVE && 'serviceWorker' in navigator && window.isSecureContext) {
+if (!window.SITE_MANAGER_NATIVE && !window.SITE_MANAGER_DESKTOP &&
+    'serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/service-worker.js').catch(error => {
       console.error('Unable to register the offline app shell:', error);
@@ -16,7 +17,17 @@ if (!window.SITE_MANAGER_NATIVE && 'serviceWorker' in navigator && window.isSecu
     return renderPasswordReset(resetToken);
   }
   App.token = store.get('token');
-  if (!App.token) return renderLogin();
+  if (!App.token) {
+    if (window.SITE_MANAGER_DESKTOP) {
+      try {
+        const { needs_setup: needsSetup } = await api('/auth/setup-status');
+        if (needsSetup) return renderLocalSetup();
+      } catch (ex) {
+        return renderLogin(`Unable to check local setup: ${ex.message}`);
+      }
+    }
+    return renderLogin();
+  }
   try {
     await start();
   } catch (ex) {
